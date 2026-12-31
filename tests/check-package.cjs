@@ -10,7 +10,8 @@ const path = require('node:path');
 const { createInterface } = require('node:readline');
 
 const expected = [
-  'package.json', 'README.md', 'examples/lamp/index.html', 'examples/lamp.adapter.js',
+  'package.json', 'README.md', 'examples/lamp/index.html', 'examples/lamp/genie.svg',
+  'examples/lamp.adapter.js',
   'skills/genie/SKILL.md', 'skills/genie/agents/openai.yaml', 'skills/genie/scripts/genie.cjs',
   ...['notes.cjs', 'server.cjs', 'live.cjs', 'overlay.js'].map(n => 'skills/genie/scripts/runtime/' + n),
 ].sort();
@@ -44,8 +45,7 @@ async function exercise(tmp) {
   const build = path.join(cwd, 'public');
   const index = path.join(build, 'index.html');
   const original = fs.readFileSync(path.join(installed, 'examples/lamp/index.html'));
-  fs.mkdirSync(build);
-  fs.writeFileSync(index, original);
+  fs.cpSync(path.join(installed, 'examples/lamp'), build, { recursive: true });
   const child = spawn(command, [...args, 'preview', '--build', 'public', '--port', '0'],
     { ...options, stdio: ['ignore', 'pipe', 'inherit'] });
   const closed = once(child, 'close');
@@ -63,6 +63,10 @@ async function exercise(tmp) {
     const redirect = await get('/lamp?mode=test', { redirect: 'manual' });
     assert.equal(redirect.headers.get('location'), '/lamp/?mode=test');
     assert.match(await (await get('/lamp/')).text(), /\/_feedback\/overlay\.js/);
+    const mark = await get('genie.svg');
+    assert.equal(mark.status, 200);
+    assert.equal(mark.headers.get('content-type'), 'image/svg+xml');
+    assert.equal(await mark.text(), fs.readFileSync(path.join(build, 'genie.svg'), 'utf8'));
     const id = '0123456789ab';
     const response = await get('/_feedback/notes', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Origin: url.origin },

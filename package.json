@@ -27,6 +27,7 @@
     "skills/genie/scripts/runtime/live.cjs",
     "skills/genie/scripts/runtime/overlay.js",
     "examples/lamp/index.html",
+    "examples/lamp/genie.svg",
     "examples/lamp.adapter.js"
   ],
   "scripts": {

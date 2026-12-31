@@ -45,6 +45,17 @@ async function exercise(page, url) {
   const cards = find('#items article');
   const filter = find('#filter');
   const lamp = page.locator('main button');
+  const mark = page.locator('main img');
+  const flameIsLit = () => mark.evaluate(async image => {
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    // Sample inside the sparkle, away from its outline and the moving lamp.
+    return ctx.getImageData(canvas.width * .78, canvas.height * .26, 1, 1).data[3] > 240;
+  });
   const original = 'Remember the light after refresh.';
   const typed = cards.filter({ hasText: original });
   const index = path.join(root, 'public', 'index.html');
@@ -53,11 +64,13 @@ async function exercise(page, url) {
   await page.goto(url);
   await find('#launch').waitFor();
   assert.equal(await lamp.getAttribute('aria-pressed'), 'false');
+  assert.equal(await flameIsLit(), false);
   await page.keyboard.press('n');
   await input.pressSequentially(original);
   await input.press('Escape');
   assert.equal(await find('#caption').innerText(), 'Draft');
   await lamp.click();
+  assert.equal(await flameIsLit(), true);
   await click('#launch');
   assert.equal(await input.inputValue(), original);
   await click('#snapshot');
@@ -96,6 +109,7 @@ async function exercise(page, url) {
 
   await click('#hide');
   await lamp.click();
+  assert.equal(await flameIsLit(), false);
   // A clipped adapter label must still allow saving an editable transcript.
   await page.evaluate(() => {
     const adapter = window.geniePreview;
@@ -123,6 +137,7 @@ async function exercise(page, url) {
   assert.equal(second.priority, 2);
   console.log('Edited a simulated transcript and verified priority through the CLI.');
 
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 1280, height: 800 });
   for (const [state, message] of [
     ['working', 'Checking refresh.'],
@@ -163,6 +178,10 @@ async function exercise(page, url) {
     await find('#revision[data-reload]').click();
     await page.locator('script[data-version]:not([data-version="' + version + '"])')
       .waitFor({ state: 'attached' });
+    assert.equal(await mark.getAttribute('src'), 'genie.svg');
+    await lamp.click();
+    assert.equal(await mark.getAttribute('src'), 'genie.svg#steady');
+    assert.equal(await flameIsLit(), true);
     await click('#queue');
     assert.equal(await filter.inputValue(), 'open');
     await typed.filter({ hasText: followup }).waitFor();

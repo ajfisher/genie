@@ -1,3 +1,5 @@
+<img src="examples/lamp/genie.svg" alt="" width="166" align="right">
+
 # Genie
 
 An agent workflow and skill for giving feedback while you use a web app.
