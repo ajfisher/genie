@@ -1,0 +1,81 @@
+# Integration and data contract
+
+## Static preview
+
+The preview works on macOS and Linux with Python 3.10+ and POSIX file locks. In the source checkout, set the target and invoke the CLI.
+
+```sh
+app="$HOME/dev/sketchbook"
+cli="$PWD/skills/genie/scripts/genie.py"
+python3 -IB "$cli" --root "$app" --project sketchbook preview --build dist --port 0
+```
+
+- Use a slug matching `[a-z0-9]+(?:-[a-z0-9]+)*`. The default build is `dist/<slug>` and the default port is 8765. Port 0 requests a free port. The server prints its URL to stdout.
+- Use a dedicated subdirectory of the target checkout with a regular `index.html` and relative asset URLs. The server injects scripts immediately before the last closing body tag, or appends them if it is missing. It never writes to the build. Root-relative asset paths, server rewrites, nested history routes and backend requests are outside this static server.
+- A changed index or overlay changes the revision reported by the queue endpoint. The overlay offers a reload and guards against losing an unsaved draft. External assets alone require a manual refresh. The server reads an adapter once at startup.
+- The host page must permit same-origin scripts and requests, the overlay's inline styles and, for image previews, data images. Genie leaves content security policies in place. Test a restrictive app in isolation before adopting this integration.
+
+## Optional adapter v1
+
+By default the overlay sends the opening time and viewport only. The slug never activates special capture. Keep trusted adapter code separate from public assets, for example in `tools/genie-preview.js` **inside the target checkout**. Add `--adapter tools/genie-preview.js` to the preview command. The server loads that file before the overlay. Both run in the page's origin.
+
+```js
+// Example for a sketchbook with a public tool indicator and a 2D scene.
+window.geniePreview = {
+  version: 1,
+  context() {
+    return {
+      tool: document.querySelector('[data-active-tool]')?.dataset.activeTool,
+      layer: 0,
+    };
+  },
+  capture(paint) {
+    paint(document.querySelector('canvas.scene'));
+  },
+};
+```
+
+- Both methods are optional. Choose safe public labels explicitly. Context is read synchronously at draft creation and again on successful capture. Use up to 14 extra alphabetic field names. Values may be strings, booleans or numbers. They are converted to strings and clipped to 320 characters, preserving zero and false. Avoid forms, account names, storage, cookies, share codes and URLs. A failed context hook must leave typing usable.
+- The screenshot button appears only when a capture function is provided. Call `paint(canvas)` once with a readable, origin-clean scene. For WebGL, arrange a one-shot callback in the same frame directly after drawing. The overlay accepts the first callback within three seconds. It scales the longest edge to at most 1,920 pixels and encodes JPEG at quality 0.9. The tester previews, detaches or retakes the image before saving. The app controls what is drawn, including any sensitive content.
+- [The lamp adapter](../examples/lamp.adapter.js) uses a boolean and renders only the lamp icon. [The HTML](../examples/lamp/index.html) never imports it. To test your integration, compare the public build before and after preview, inspect a synthetic note with `queue` and try both with and without the flag.
+
+## Queue storage
+
+The target checkout owns `.local/feedback/<slug>.jsonl` and `.local/feedback/<slug>/<submission-id>.jpg`. Keep the folder outside public output. Genie creates a local ignore file on first write if missing. Check the project's ignore rules, backup systems and packaging configuration separately. Ignore rules cannot untrack files already committed.
+
+Each line is an append-only event with a UTC timestamp. The following example is synthetic.
+
+```jsonl
+{"type":"note","id":"0000000000aa","project":"lamp","text":"Keep the light on after refresh.","context":{"viewport":"390×844","lit":"true"},"dictated":false,"at":"2026-01-01T09:00:00+00:00"}
+{"type":"working","id":"0000000000aa","message":"Checking refresh.","at":"2026-01-01T09:01:00+00:00"}
+{"type":"done","id":"0000000000aa","message":"Checked a refresh in Chrome.","at":"2026-01-01T09:04:00+00:00"}
+{"type":"followup","id":"0000000000aa","submission":"0000000000bb","text":"What about another tab?","context":{"lit":"false"},"dictated":false,"at":"2026-01-01T09:07:00+00:00"}
+```
+
+| Event | Replay rule |
+| --- | --- |
+| `note` | A lowercase 12-hex ID starts queued. Retry an unchanged submission with its original ID. |
+| `queued`, `working`, `required`, `done` | CLI statuses for open notes. Supply a visible 1–500 character message. A required item needs a question for the user. |
+| `move` | Place the ID before or after `target` using Boolean `after`. The pending array has one-based priorities. |
+| `archive`, `restore` | File a completed note or return it to done. Preserve the resolution. |
+| `followup` | Reopen a completed or archived note under its original ID. Record a fresh submission ID. Append text and refresh the context. Keep earlier shots and the original event. |
+
+A note or follow-up may include a `shot` basename. Read `shots` on a replayed entry for the list. The `dictated` flag records use of the speech feature. No audio is recorded by Genie. The pending array includes unanswered and working notes. The `--all` view includes the current state of each ID, while the JSONL retains its full event history.
+
+One exclusive file lock covers an append and its status checks. Readers take a shared lock. Use a single agent processor per queue. There is no lease across investigation and testing. Logs remain local until explicitly removed. A truncated JSON row is reported for manual repair. Back up a private copy before recovery.
+
+## HTTP boundary
+
+| Route | Behaviour |
+| --- | --- |
+| `GET /`, `GET /<slug>` | Redirect to the trailing-slash page for relative assets. |
+| `GET /<slug>/`, `GET /<slug>/index.html` | Serve the in-memory preview. Regular assets stay under the public directory. Hidden paths and symlink assets are excluded. |
+| `GET /_feedback/overlay.js`, `GET /_feedback/adapter.js` | Local UI and optional reviewed adapter. The latter returns 404 when disabled. |
+| `GET /_feedback/queue` | Requires `X-Playtest: <slug>`. Returns ID, text, status, updated time, message and attachment names. Omits full context. `X-Preview-Version` signals index or overlay changes. |
+| `GET /_feedback/shots/<id>.jpg` | Requires the same header and a valid filename. |
+| `POST /_feedback/notes` | Submit JSON containing `id`, `text`, `context`, optional `dictated` and optional JPEG data URL in `image`. For follow-up, `id` is fresh and `reopen` is the original ID. |
+| `POST /_feedback/move`, `POST /_feedback/archive` | Submit `id`, `target`, `after` for movement or `id`, `archived` for filing. Successful writes return HTTP 204. CLI status updates go directly to the log. |
+
+The server binds `127.0.0.1`, checks Host and requires the exact Origin for JSON writes. It rejects transfer encoding. Limits include 4,000 note characters, 16 total context fields, a 32 KiB metadata budget and 1,500,000 JPEG bytes. Attachment checks cover the data URL, size and JPEG markers. They do not establish image provenance.
+
+Use a trusted local build. Anyone able to access the local service can read notes and attachments. The custom header and origin checks provide no client authentication. Keep previews off public tunnels, LAN bindings and hosted infrastructure. Keep feedback and app labels out of commit messages, test artifacts and unrelated external services.

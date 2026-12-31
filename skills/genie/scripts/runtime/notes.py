@@ -4,32 +4,57 @@ import json
 import os
 from pathlib import Path
 import re
-import sys
-import time
 from datetime import datetime, timezone
 
-ROOT = Path(__file__).resolve().parents[2]
 STATES = ('queued', 'working', 'required', 'done')
 FILING = {'archive': 'archived', 'restore': 'done'}
 
 
-def log_path(name, root=ROOT):
+def log_path(name, root):
     if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', name):
-        raise ValueError('Supply NAME=experiment-slug')
-    return root / '.local' / 'feedback' / (name + '.jsonl')
+        raise ValueError('Use a lowercase project slug such as my-app')
+    path = root / '.local' / 'feedback' / (name + '.jsonl')
+    check_path(path)
+    return path
+
+
+def check_path(path):
+    if any(p.is_symlink() for p in (path.parent.parent, path.parent, path, path.with_suffix(''))):
+        raise ValueError('Use a local feedback directory without symlinks')
 
 
 def records(file):
-    return [json.loads(line) for line in file if line.strip()]
+    rows = []
+    for number, line in enumerate(file, 1):
+        if line.strip():
+            try:
+                row = json.loads(line)
+                if not isinstance(row, dict) or not {'id', 'type', 'at'} <= row.keys():
+                    raise ValueError()
+                rows.append(row)
+            except ValueError:
+                raise ValueError(f'Invalid queue row {number}. Back up the log before repair.') from None
+    return rows
 
 
 def append(path, event, image=None):
     """Serialize submissions and CLI resolutions. A retried POST keeps its ID."""
+    check_path(path)
+    if event['type'] != 'note' and not path.exists():
+        raise ValueError('Unknown note ID')
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Protect new notes even in a checkout without its own ignore rule.
+    try:
+        with (path.parent / '.gitignore').open('x', encoding='utf-8') as ignore:
+            ignore.write('*\n')
+    except FileExistsError:
+        pass
     with path.open('a+', encoding='utf-8') as file:
         fcntl.flock(file, fcntl.LOCK_EX)
         file.seek(0)
         events = records(file)
+        if event['type'] != 'note' and not events:
+            raise ValueError('Select an open note from this project’s queue')
         history = [row for row in events if row['id'] == event['id']]
         if image is not None:
             key = event.get('submission', event['id'])
@@ -43,9 +68,11 @@ def append(path, event, image=None):
                 raise ValueError('Invalid priority target')
         if event['type'] != 'note' and not history:
             raise ValueError('Unknown note ID')
-        if event['type'] in FILING or event['type'] == 'followup':
+        if event['type'] in (*FILING, *STATES, 'followup'):
             latest = next(row for row in reversed(history) if row['type'] != 'move')
             completed = latest['type'] == 'done' or latest['type'] in FILING
+        if event['type'] in STATES and completed:
+            raise ValueError('Only the tester can reopen a completed note')
         if event['type'] in FILING:
             if not completed:
                 raise ValueError('Only completed notes can be archived or restored')
@@ -87,6 +114,9 @@ def append(path, event, image=None):
                     capture.flush()
                     os.fsync(capture.fileno())
         file.seek(0, os.SEEK_END)
+        # Imported JSONL can have a valid final record without a newline.
+        if file.tell() and os.pread(file.fileno(), 1, file.tell() - 1) != b'\n':
+            file.write('\n')
         file.write(json.dumps(row, ensure_ascii=False) + '\n')
         file.flush()
         os.fsync(file.fileno())
@@ -94,6 +124,7 @@ def append(path, event, image=None):
 
 
 def queue(path):
+    check_path(path)
     if not path.exists():
         return {}
     with path.open(encoding='utf-8') as file:
@@ -124,37 +155,3 @@ def queue(path):
 def pending(path):
     items = [row for row in queue(path).values() if row['status'] not in ('done', 'archived')]
     return {row['id']: dict(row, priority=i) for i, row in enumerate(items, 1)}
-
-
-def main():
-    path = log_path(os.getenv('NAME', ''))
-    key = os.getenv('DONE') or os.getenv('NOTE')
-    if key:
-        status = 'done' if os.getenv('DONE') else os.getenv('STATUS', '')
-        if status not in STATES:
-            raise ValueError('Use queued, working, required or done')
-        append(path, dict(type=status, id=key, message=os.getenv('MESSAGE', '').strip()))
-        print(key, status)
-        return
-    watching = '--watch' in sys.argv
-    seen = {}
-    while True:
-        current = pending(path)
-        for key, row in current.items():
-            if seen.get(key) != row:
-                print(json.dumps(row, ensure_ascii=False), flush=True)
-        if not watching:
-            if not current:
-                print('No open notes.')
-            return
-        seen = current
-        time.sleep(1)
-
-
-if __name__ == '__main__':
-    try:
-        main()
-    except (ValueError, OSError) as error:
-        sys.exit(str(error))
-    except KeyboardInterrupt:
-        pass

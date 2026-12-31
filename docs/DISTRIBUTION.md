@@ -1,0 +1,44 @@
+# Distribution decisions
+
+The source checkout is usable now. **No package has been published by this project.** The package name `genie-agent` and version `0.1.0-dev.0` are placeholders for testing. [package.json](../package.json) sets `private: true` and `UNLICENSED` pending an explicit licensing and distribution decision.
+
+## Ways to run it
+
+| Method | What to use | Requirements |
+| --- | --- | --- |
+| Source | `make demo` or `python3 -IB skills/genie/scripts/genie.py --help` | Python 3.10+ on macOS or Linux. Make is optional for the CLI. |
+| Codex | Point a session at [SKILL.md](../skills/genie/SKILL.md), or explicitly run `make install-skill` | The entire skill folder travels together. Same Python runtime. |
+| Local npm tarball | Install a locally packed file into a disposable app | Node 22+, npm and the same Python executable on PATH. No npm runtime dependencies. |
+
+The installer copies only the skill files in the package manifest to `$CODEX_HOME/skills/genie`, defaulting to `~/.codex/skills/genie`. Existing destinations are left untouched. To rehearse safely, set `CODEX_HOME` to an empty temporary directory. To upgrade, compare the installed copy against the reviewed source, preserve any local edits and move the existing folder aside before installing. Start a fresh session afterward. No installer creates a scheduler.
+
+## Exercise npm locally
+
+`make package-check` packs the actual tarball, verifies every filename, installs it offline in a temporary consumer with lifecycle scripts disabled, starts its executable, saves a synthetic note, checks which checkout received it and stops the server. It requires no npm credentials.
+
+To inspect the package yourself, start in the Genie repository root.
+
+```sh
+npm pack --dry-run --ignore-scripts --offline
+demo="$(mktemp -d)"
+archive="$(npm pack --silent --offline --ignore-scripts --pack-destination "$demo")"
+mkdir "$demo/app"
+cp -R examples/lamp "$demo/app/public"
+cd "$demo/app"
+printf '%s\n' '{"private":true}' > package.json
+npm install --offline --ignore-scripts --no-save --no-audit --no-fund "$demo/$archive"
+./node_modules/.bin/genie-agent --project lamp preview --build public --port 0
+```
+
+Use Ctrl+C to stop. Run `./node_modules/.bin/genie-agent --project lamp queue` from that same app. This example demonstrates the generic preview. The npm wrapper resolves the installed skill relative to itself and leaves the working directory with the caller. It passes arguments directly to Python, inherits terminal streams and forwards shutdown signals. The package includes the CLI, runtime, skill metadata, lamp and adapter. The development tools, tests, workflow, private logs and captured files are excluded. Playwright is development-only.
+
+## Naming and release checklist
+
+During the handoff the [genie-ai registry entry](https://registry.npmjs.org/genie-ai/latest) returned version 0.0.2 for a different project. The [genie-agent](https://registry.npmjs.org/genie-agent) and [scoped alternative](https://registry.npmjs.org/@ajfisher%2fgenie) lookups returned HTTP 404. That is a point-in-time observation. Neither name is reserved and scope ownership remains unverified.
+
+Before a first release, the maintainer should decide the following.
+
+1. Recheck the registry and name conflicts, confirm package and scope ownership, and choose a public name and executable. Update the manifest, lockfile, usage examples and package tests together.
+2. Choose a licence and review rights to the imported sources. Decide whether requiring a separate Python runtime is acceptable. Document supported platforms and a compatibility policy for saved queues.
+3. Decide whether to include published documentation in the tarball or link to versioned GitHub pages. Keep the [npm files allowlist and private setting](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/) under review. Verify a clean checkout with `make check`, `npm ci --ignore-scripts` and `make browser`.
+4. Review the exact tarball contents, confirm the package identity, version and access settings, then obtain a separate publication decision. Keep the private flag in place until that step. The PR workflow only tests changes. There is no release trigger or token in this repository.

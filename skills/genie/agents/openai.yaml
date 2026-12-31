@@ -1,0 +1,3 @@
+interface:
+  display_name: "Genie"
+  short_description: "Collect and work through local in-app feedback"

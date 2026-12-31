@@ -1,0 +1,196 @@
+'use strict';
+
+// The harness owns the loopback preview, disposable lamp checkout and log.
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const [url, root, cli] = process.argv.slice(2);
+function genie(...args) {
+  return execFileSync('python3', ['-IB', cli, '--root', root, '--project', 'lamp', ...args],
+    { encoding: 'utf8', timeout: 4000 });
+}
+const queue = () => JSON.parse(genie('queue'));
+
+// Installed before the overlay checks support. No microphone or language pack.
+function simulateSpeech() {
+  class Recognition {
+    static available(options) {
+      return options.processLocally ? 'available' : 'unavailable';
+    }
+    start() {
+      if (!this.processLocally) throw Error('Expected on-device recognition');
+      this.onstart();
+      this.onresult({ results: [[{ transcript: 'Add' }]] });
+      this.onresult({ results: [[{ transcript: 'Add a dimmer' }]] });
+    }
+    stop() { this.onend(); }
+    abort() { this.onend(); }
+  }
+  Recognition.prototype.processLocally = false;
+  Object.defineProperty(window, 'SpeechRecognition', { value: Recognition });
+}
+
+async function exercise(page) {
+  page.setDefaultTimeout(6500);
+  await page.addInitScript(simulateSpeech);
+  const overlay = page.locator('aside:has(#launch)');
+  const find = (selector) => overlay.locator(selector);
+  const click = (selector) => find(selector).click();
+  const input = find('textarea');
+  const cards = find('#items article');
+  const filter = find('#filter');
+  const lamp = page.locator('main button');
+  const original = 'Remember the light after refresh.';
+  const typed = cards.filter({ hasText: original });
+  const index = path.join(root, 'public', 'index.html');
+  const html = fs.readFileSync(index);
+
+  await page.goto(url);
+  await find('#launch').waitFor();
+  assert.equal(await lamp.getAttribute('aria-pressed'), 'false');
+  await page.keyboard.press('n');
+  await input.pressSequentially(original);
+  await input.press('Escape');
+  assert.equal(await find('#caption').innerText(), 'Draft');
+  await lamp.click();
+  await click('#launch');
+  assert.equal(await input.inputValue(), original);
+  await click('#snapshot');
+  await find('#picture img').waitFor();
+  await click('#detach');
+  assert.ok(await find('#picture').isHidden());
+  await click('#snapshot');
+  await find('#picture img').waitFor();
+  console.log('Resumed a mobile draft and recaptured the lit lamp.');
+
+  let submission;
+  await page.route('**/_feedback/notes', (route) => {
+    submission = route.request().postDataJSON().id;
+    return route.abort();
+  }, { times: 1 });
+  await input.press('Control+Enter');
+  await find('#status[data-error]').waitFor();
+  assert.equal(await input.inputValue(), original);
+  assert.ok(await find('#picture img').isVisible());
+  assert.deepEqual(queue(), []);
+  await input.press('Meta+Enter');
+  await click('#queue');
+  await typed.waitFor();
+  const saved = queue();
+  assert.equal(saved.length, 1);
+  const [note] = saved;
+  assert.equal(note.id, submission);
+  assert.equal(note.context.lit, 'true');
+  assert.equal(note.context.viewport, '390×844');
+  assert.deepEqual(note.shots, [note.id + '.jpg']);
+  const [download] = await Promise.all([page.waitForEvent('download'), typed.locator('a').click()]);
+  const jpeg = fs.readFileSync(await download.path());
+  assert.deepEqual([...jpeg.subarray(0, 3)], [255, 216, 255]);
+  assert.deepEqual([...jpeg.subarray(-2)], [255, 217]);
+  console.log('Retried with the same ID and downloaded the saved JPEG.');
+
+  await click('#hide');
+  await lamp.click();
+  // A clipped adapter label must still allow saving an editable transcript.
+  await page.evaluate(() => {
+    const adapter = window.geniePreview;
+    const context = adapter.context.bind(adapter);
+    adapter.context = () => ({ ...context(), label: 'x'.repeat(319) + '💡tail', level: 0 });
+  });
+  await click('#launch');
+  await click('#voice');
+  assert.equal(await input.inputValue(), 'Add a dimmer');
+  assert.ok(await find('#save').isDisabled());
+  await click('#voice');
+  await input.fill('Add a dimmer switch.');
+  await click('#save');
+  await click('#queue');
+  await cards.nth(1).getByTitle('Move up').click();
+  await cards.first().filter({ hasText: 'Add a dimmer switch.' }).waitFor();
+  const [spoken, second] = queue();
+  assert.equal(spoken.priority, 1);
+  assert.equal(spoken.text, 'Add a dimmer switch.');
+  assert.equal(spoken.context.lit, 'false');
+  assert.equal(spoken.dictated, true);
+  assert.equal(spoken.context.label, 'x'.repeat(319) + '💡');
+  assert.equal(spoken.context.level, '0');
+  assert.equal(second.id, note.id);
+  assert.equal(second.priority, 2);
+  console.log('Edited a simulated transcript and verified priority through the CLI.');
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const [state, message] of [
+    ['working', 'Checking refresh.'],
+    ['required', 'Remember the light across tabs?'],
+    ['done', 'Verified in this tab.'],
+  ]) {
+    genie('status', note.id, state, message);
+    await find('article[data-state=' + state + ']').filter({ hasText: message }).waitFor();
+    if (state === 'required') await find('#queue.alert').waitFor();
+    console.log('Observed the CLI status in the browser:', state);
+  }
+  assert.deepEqual(queue().map((row) => row.id), [spoken.id]);
+  await typed.getByRole('button', { name: 'Archive', exact: true }).click();
+  await typed.waitFor({ state: 'hidden' });
+  await filter.selectOption('archived');
+  await typed.getByRole('button', { name: 'Restore to Done' }).click();
+  await typed.waitFor({ state: 'hidden' });
+  console.log('Archived the completed note and restored it to Done.');
+  await filter.selectOption('done');
+  await typed.getByRole('button', { name: 'Reopen' }).click();
+  const followup = 'Also remember the dimmer position.';
+  await input.fill(followup);
+  await click('#save');
+  await click('#queue');
+  await filter.selectOption('open');
+  await typed.filter({ hasText: followup }).waitFor();
+  const reopened = queue().find((row) => row.id === note.id);
+  assert.equal(reopened.status, 'queued');
+  assert.ok(reopened.text.includes(original) && reopened.text.includes(followup));
+  assert.equal(reopened.context.lit, 'false');
+  assert.deepEqual(reopened.shots, note.shots);
+  console.log('Reopened the original note with its attachment and new context.');
+
+  assert.deepEqual(fs.readFileSync(index), html);
+  const version = await page.locator('script[data-version]').getAttribute('data-version');
+  try {
+    fs.appendFileSync(index, '\n<!-- browser acceptance revision -->\n');
+    await find('#revision[data-reload]').click();
+    await page.locator('script[data-version]:not([data-version="' + version + '"])')
+      .waitFor({ state: 'attached' });
+    await click('#queue');
+    assert.equal(await filter.inputValue(), 'open');
+    await typed.filter({ hasText: followup }).waitFor();
+    console.log('Reloaded the changed build and retained the queue filter and history.');
+  } finally {
+    fs.writeFileSync(index, html);
+  }
+}
+
+async function run() {
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    timeout: 8000,
+    // Prevent the macOS updater from keeping Chrome's output pipes open.
+    args: ['--genie-worker', '--disable-background-networking',
+      ...(process.platform === 'darwin' ? ['--disable-updater-scheduler'] : [])],
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    console.log('Opened Chrome for the disposable lamp preview.');
+    await exercise(page);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+}
+
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

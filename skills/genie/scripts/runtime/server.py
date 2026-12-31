@@ -1,18 +1,16 @@
-"""Serve one built experiment with an in-memory note overlay on loopback."""
+"""Serve one static build with an in-memory note overlay on loopback."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
-from hashlib import sha256
-from live import bundle
+from live import inject
 import base64
 import json
 import os
 from pathlib import Path
 import re
-import sys
 from urllib.parse import unquote, urlsplit
 
-from notes import ROOT, append, log_path, queue
+from notes import append, check_path, log_path, queue
 
 HERE = Path(__file__).resolve().parent
 MAX_BYTES = 32768
@@ -74,16 +72,15 @@ class Preview(SimpleHTTPRequestHandler):
 
     def build(self):
         index = Path(self.directory) / 'index.html'
-        if index.is_symlink():
+        overlay = HERE / 'overlay.js'
+        if index.is_symlink() or index.resolve().parent != Path(self.directory):
             raise FileNotFoundError()
         info = index.stat()
-        # Keep only the latest in-memory build, never a cache of game state.
-        overlay = HERE / 'overlay.js'
         key = (info.st_ino, info.st_mtime_ns, info.st_size, overlay.stat().st_mtime_ns)
         cached = getattr(self.server, 'cached', None)
         if not cached or cached[0] != key:
-            version = sha256(overlay.read_bytes()).hexdigest()
-            cached = key, bundle(self.server.project, index.read_bytes(), version)
+            cached = key, inject(index.read_bytes(), self.server.project, overlay.read_bytes(),
+                                 self.server.adapter)
             self.server.cached = cached
         return cached[1]
 
@@ -106,14 +103,15 @@ class Preview(SimpleHTTPRequestHandler):
             self.send_header('Location', f'/{name}/')
             self.end_headers()
             return None
-        if path == '/_feedback/modules.js':
-            build = self.build()
-            if not build.modules or self.path != path + '?' + build.version:
-                return self.send_error(404)
-            return self.respond(build.modules, 'text/javascript; charset=utf-8')
+        if path == '/_feedback/adapter.js' and self.server.adapter is not None:
+            return self.respond(self.server.adapter, 'text/javascript; charset=utf-8')
         image = re.fullmatch(r'/_feedback/shots/([a-f0-9]{12}\.jpg)', path)
         if image:
             if self.headers.get('X-Playtest') != name:
+                return self.send_error(403)
+            try:
+                check_path(self.server.log)
+            except ValueError:
                 return self.send_error(403)
             folder = self.server.log.with_suffix('')
             asset = folder / image[1]
@@ -124,32 +122,41 @@ class Preview(SimpleHTTPRequestHandler):
             # A cross-origin browser cannot send this header without a preflight.
             if self.headers.get('X-Playtest') != name:
                 return self.send_error(403)
+            try:
+                entries = queue(self.server.log)
+            except (OSError, ValueError, KeyError, TypeError):
+                return self.send_error(500, 'Cannot read local queue')
             rows = [dict({k: item[k] for k in ('id', 'text', 'status', 'updated', 'message')},
                          shots=item.get('shots', []))
-                    for item in queue(self.server.log).values()]
+                    for item in entries.values()]
             try:
-                version = self.build().version
+                _, version = self.build()
             except FileNotFoundError:
                 version = None
             return self.respond(json.dumps(rows).encode(), 'application/json', version)
         if path == '/_feedback/overlay.js':
             return self.respond((HERE / 'overlay.js').read_bytes(), 'text/javascript; charset=utf-8')
-        if path in (f'/{name}', f'/{name}/', f'/{name}/index.html'):
+        if path == f'/{name}':
+            query = urlsplit(self.path).query
+            self.send_response(302)
+            self.send_header('Location', f'/{name}/' + ('?' + query if query else ''))
+            self.end_headers()
+            return None
+        if path in (f'/{name}/', f'/{name}/index.html'):
             try:
-                build = self.build()
-                html = build.html
+                html, _ = self.build()
             except FileNotFoundError:
-                return self.send_error(404, 'Build the experiment first')
-            overlay = f'<script src="/_feedback/overlay.js" data-project="{name}" data-version="{build.version}"></script>'.encode()
-            end = html.lower().rfind(b'</body>')
-            if end < 0:
-                end = len(html)
-            return self.respond(html[:end] + overlay + html[end:], 'text/html; charset=utf-8')
+                return self.send_error(404, 'Build the app first')
+            return self.respond(html, 'text/html; charset=utf-8')
         # Limit static assets to this project, including after symlink resolution.
         if not path.startswith(f'/{name}/') or '\0' in path:
             return self.send_error(404)
-        asset = (Path(self.directory) / path[len(name)+2:]).resolve()
-        if not asset.is_relative_to(self.directory) or not asset.is_file():
+        asset = Path(self.directory)
+        for part in path[len(name)+2:].split('/'):
+            asset = asset / part
+            if part.startswith('.') or asset.is_symlink():
+                return self.send_error(404)
+        if not asset.resolve().is_relative_to(self.directory) or not asset.is_file():
             return self.send_error(404)
         file = asset.open('rb')
         self.send_response(200)
@@ -197,7 +204,7 @@ class Preview(SimpleHTTPRequestHandler):
         self.end_headers()
 
 
-def preview(name, port, root=ROOT, *, build=None):
+def preview(name, port, root, *, build=None, adapter=None):
     log = log_path(name, root)
     folder = root / build if build is not None else root / 'dist' / name
     # A standalone preview may use another project's public build directory.
@@ -207,24 +214,21 @@ def preview(name, port, root=ROOT, *, build=None):
     if (not public.is_relative_to(base) or public == base
             or any(part.startswith('.') for part in public.relative_to(base).parts)):
         raise ValueError('Choose a public build directory inside the project')
-    if folder.is_symlink() or not (folder / 'index.html').is_file():
-        if build is not None:
-            raise ValueError('Choose a public build with an index.html')
-        raise ValueError(f'Run make build NAME={name} first')
+    index = public / 'index.html'
+    if folder.is_symlink() or index.is_symlink() or not index.is_file():
+        raise ValueError('Choose a public build with a regular index.html')
+    script = None
+    if adapter is not None:
+        source = root / adapter
+        resolved = source.resolve()
+        if (source.is_symlink() or not resolved.is_relative_to(base)
+                or any(part.startswith('.') for part in resolved.relative_to(base).parts)
+                or resolved.suffix != '.js' or not resolved.is_file()):
+            raise ValueError('Choose a trusted .js adapter within the project')
+        script = resolved.read_bytes()
     server = ThreadingHTTPServer(('127.0.0.1', port), partial(Preview, directory=str(public)))
     server.authority = '127.0.0.1:' + str(server.server_port)
     server.project = name
     server.log = log
+    server.adapter = script
     return server
-
-
-if __name__ == '__main__':
-    try:
-        slug = os.getenv('NAME', '')
-        with preview(slug, int(os.getenv('PORT', '8765'))) as http:
-            print(f'http://{http.authority}/{slug}/  →  {http.log}', flush=True)
-            http.serve_forever()
-    except (OSError, ValueError) as error:
-        sys.exit(str(error))
-    except KeyboardInterrupt:
-        pass

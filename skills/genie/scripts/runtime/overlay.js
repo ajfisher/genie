@@ -2,31 +2,24 @@
 // never page URLs, form values, local storage or audio. Screenshots are opt-in.
 (() => {
   const project = document.currentScript.dataset.project;
-  let version = document.currentScript.dataset.version;
-  const adapters = {
-    hearthvale() {
-      const label = (selector) => document.querySelector(selector)?.textContent.trim();
-      const panel = document.querySelector('#panel:not([hidden])');
-      return {
-        village: label('#name'),
-        ...window.previewVillage?.(),
-        date: [label('#season'), label('#year')].join(', '),
-        population: label('#count'),
-        homes: label('#homes'),
-        speed: document.querySelector('#pause[aria-label="Play"]')
-          ? 'Paused'
-          : label('#speeds [aria-pressed=true]'),
-        panel: panel && label('#heading'),
-        activity: panel && label('#activity'),
-        following: panel && label('#follow') === 'Stop following' ? label('#heading') : null,
-      };
-    },
-  };
+  const {version, adapter: enabled} = document.currentScript.dataset;
+  const adapter = enabled === '1' && window.geniePreview?.version === 1
+    ? window.geniePreview : null;
+
   function capture() {
-    const labels = adapters[project]?.() || {};
     const context = { opened: new Date().toISOString(), viewport: innerWidth + '×' + innerHeight };
-    for (const [key, value] of Object.entries(labels)) {
-      if (value) context[key] = value.slice(0, 320);
+    try {
+      for (const [key, value] of Object.entries(adapter?.context?.() ?? {})) {
+        if (Object.keys(context).length === 16) break;
+        if (!/^[a-zA-Z]+$/.test(key) || key in context) continue;
+        if (['string', 'number', 'boolean'].includes(typeof value)) {
+          // Count Unicode code points as the server does, even at an emoji boundary.
+          context[key] = Array.from(String(value)).slice(0, 320).join('')
+            .replace(/[\uD800-\uDFFF]/gu, '\uFFFD');
+        }
+      }
+    } catch {
+      // An unavailable app label must never block a typed note.
     }
     return context;
   }
@@ -57,7 +50,7 @@
       header, footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
       strong { font-size: 17px; }
       #close { font: 22px/1 system-ui; border: 0; padding: 3px 6px; }
-      #where { color: #f2cf8e; font-size: 12px; margin: 2px 0 12px; }
+      #where { overflow-wrap:anywhere; max-height:6em; overflow:auto; color: #f2cf8e; font-size: 12px; margin: 2px 0 12px; }
       textarea { display: block; color: inherit; background: #0f1c17; width: 100%; padding: 12px;
         border: 1px solid #ffe0a352; font: 15px/1.45 system-ui; border-radius: 9px; min-height: 90px;
         resize: vertical; user-select: text; }
@@ -114,7 +107,7 @@
     </button>
     </div>
     <section id="tray" hidden>
-      <header><strong>Playtest queue</strong><button id="hide">Close</button></header>
+      <header><strong>Feedback queue</strong><button id="hide">Close</button></header>
       <select id="filter" aria-label="Filter notes by status">
         <option value="all">All except archived</option>
         <option value="open">Open notes</option>
@@ -128,12 +121,12 @@
       <div id="items"></div>
     </section>
     <form hidden aria-label="Local feedback">
-      <header><strong>Playtest note</strong><button type="button" id="close" aria-label="Minimise note" title="Minimise (Esc)">×</button></header>
+      <header><strong>Local note</strong><button type="button" id="close" aria-label="Minimise note" title="Minimise (Esc)">×</button></header>
       <div id="where"></div>
       <textarea maxlength="4000" rows="4" aria-label="Feedback" placeholder="What did you notice?"></textarea>
       <button type="button" id="snapshot">Take screenshot</button>
       <div hidden id="picture">
-        <img alt="Village screenshot attached to this draft">
+        <img alt="Preview screenshot attached to this draft">
         <footer><a id="download">Download JPEG</a>
           <button type="button" id="detach">Remove</button></footer>
       </div>
@@ -173,9 +166,9 @@
   }
   let capturing = false;
   function showContext() {
-    const { village, seed, landscape, date, panel } = draft.context;
-    $('#where').textContent = [village || project, landscape, seed && 'Seed ' + seed, date, panel]
-      .filter(Boolean).join(' · ');
+    const {opened, viewport, ...labels} = draft.context;
+    const details = Object.entries(labels).map(([key, value]) => key + ' ' + value);
+    $('#where').textContent = [project, viewport, ...details].join(' · ');
   }
   function picture() {
     const src = draft?.image;
@@ -189,7 +182,7 @@
       $('#download').removeAttribute('href');
     }
   }
-  $('#snapshot').hidden = project !== 'hearthvale' || !version.includes('.');
+  $('#snapshot').hidden = typeof adapter?.capture !== 'function';
   $('#detach').onclick = () => {
     delete draft.image;
     picture();
@@ -199,9 +192,10 @@
     capturing = true;
     controls();
     status('Capturing the next frame…');
+    let active = true;
     const finish = () => {
+      active = false;
       clearTimeout(timeout);
-      delete window.previewFrame;
       capturing = false;
       controls();
     };
@@ -209,7 +203,8 @@
       finish();
       status('No frame available. Reload the local preview and try again.', true);
     }, 3000);
-    window.previewFrame = (scene) => {
+    const paint = (scene) => {
+      if (!active) return;
       finish();
       try {
         const canvas = document.createElement('canvas');
@@ -228,6 +223,13 @@
         status('Could not capture the scene. Try a smaller window.', true);
       }
     };
+    try {
+      adapter.capture(paint);
+    } catch {
+      if (!active) return;
+      finish();
+      status('Capture unavailable. You can still send a note.', true);
+    }
   };
   function controls() {
     $('#snapshot').disabled = $('#detach').disabled = saving || capturing;
@@ -263,21 +265,10 @@
     }
     location.reload();
   };
-  let rejected;
-  async function updateBuild(next) {
-    if (!next || next === version || next === rejected) return;
-    const [shell, engine] = next.split('.');
-    try {
-      if (shell !== version.split('.')[0] || !window.applyPreview || !engine) throw Error();
-      showBuild('ϟ Updating', 'Applying changes to this village');
-      const modules = await import('/_feedback/modules.js?' + next);
-      window.applyPreview(modules, engine !== version.split('.')[1]);
-      version = next;
-      showBuild('ϟ Updated', 'Updated in place at ' + new Date().toLocaleTimeString());
-    } catch {
-      rejected = next;
-      showBuild('↻ Reload', 'A full page reload is needed. Save any draft first.', true);
-    }
+  function updateBuild(next) {
+    if (!next) return;
+    if (next === version) showBuild('ϟ Live', 'Watching the local build');
+    else showBuild('↻ Reload', 'The build changed. Save any draft first.', true);
   }
   let dragged,
     updating = false;
@@ -362,7 +353,7 @@
         signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) throw Error();
-      await updateBuild(res.headers.get('X-Preview-Version'));
+      updateBuild(res.headers.get('X-Preview-Version'));
       if (dragged || updating) return;
       const data = await res.text();
       if (previous === data) return;
@@ -472,7 +463,7 @@
     };
     if (row) input.placeholder = 'Add more detail about “' + row.text.slice(0, 80) + '”';
     else if (!draft.reopen) input.placeholder = 'What did you notice?';
-    $('form strong').textContent = draft.reopen ? 'Add a follow-up' : 'Playtest note';
+    $('form strong').textContent = draft.reopen ? 'Add a follow-up' : 'Local note';
     $('#save').textContent = draft.reopen ? 'Reopen note' : 'Save note';
     showContext();
     launch.hidden = true;
@@ -501,7 +492,7 @@
     if (input.value.length <= input.maxLength) status(supported ? idle : fallback);
     controls();
   };
-  // Stop game shortcuts even for targets retargeted to the shadow host.
+  // Stop app shortcuts even for targets retargeted to the shadow host.
   for (const event of ['keydown', 'keypress', 'keyup']) {
     root.addEventListener(event, (e) => {
       e.stopPropagation();
@@ -528,6 +519,8 @@
         e.repeat ||
         e.isComposing ||
         (e.target === host && !form.hidden) ||
+        e.composedPath()[0]?.isContentEditable ||
+        e.composedPath()[0]?.matches?.('input,textarea,select') ||
         e.target.isContentEditable ||
         e.target.matches?.('input,textarea,select')
       )

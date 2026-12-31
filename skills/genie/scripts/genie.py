@@ -3,24 +3,28 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import time
 
-# The extracted skill bundles this runtime. The source tree shares it with Make.
-HERE = Path(__file__).resolve().parent
-RUNTIME = HERE / 'runtime'
-sys.path.insert(0, str(RUNTIME if RUNTIME.is_dir() else HERE.parents[1]))
-from notes import STATES, append, log_path, pending
+if sys.version_info < (3, 10) or sys.platform not in ('darwin', 'linux'):
+    sys.exit('Genie needs Python 3.10+ on macOS or Linux (POSIX file locking).')
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'runtime'))
+from notes import STATES, append, log_path, pending, queue
 from server import preview
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, default=Path.cwd(), help='target checkout')
-    parser.add_argument('--project', required=True, help='lowercase local project slug')
+    parser.add_argument('--root', type=Path, default=Path.cwd(), help='target checkout (default cwd)')
+    parser.add_argument('--project', required=True, help='lowercase project slug')
     commands = parser.add_subparsers(dest='command', required=True)
-    serve = commands.add_parser('preview', help='serve one public build on loopback')
-    serve.add_argument('--build', help='public directory inside root, default dist/<project>')
+    serve = commands.add_parser('preview', help='serve a public build on loopback')
+    serve.add_argument('--build', help='directory inside root, default dist/<project>')
+    serve.add_argument('--adapter', help='trusted preview-only .js file inside root')
     serve.add_argument('--port', type=int, default=8765, help='use 0 for an available port')
-    commands.add_parser('queue', help='print pending entries in priority order as JSON')
+    listing = commands.add_parser('queue', help='pending notes in priority order as JSON')
+    listing.add_argument('--all', action='store_true', help='also include done and archived notes')
+    commands.add_parser('watch', help='print each changed pending snapshot until Ctrl+C')
     status = commands.add_parser('status', help='update one pending note')
     status.add_argument('id')
     status.add_argument('state', choices=STATES)
@@ -30,19 +34,24 @@ def main():
     if not root.is_dir():
         parser.error('The target must be a directory')
     path = log_path(args.project, root)
-    if any(p.is_symlink() for p in (root / '.local', path.parent, path, path.with_suffix(''))):
-        parser.error('Use a local feedback directory without symlinks')
     if args.command == 'preview':
         if not 0 <= args.port <= 65535:
             parser.error('Port must be between 0 and 65535')
-        with preview(args.project, args.port, root, build=args.build) as server:
+        with preview(args.project, args.port, root, build=args.build, adapter=args.adapter) as server:
             print(f'http://{server.authority}/{args.project}/', flush=True)
             server.serve_forever()
+    elif args.command == 'watch':
+        last = None
+        while True:
+            current = pending(path)
+            if current != last:
+                print(json.dumps(list(current.values())), flush=True)
+                last = current
+            time.sleep(1)
     elif args.command == 'queue':
-        print(json.dumps(list(pending(path).values())))
+        rows = queue(path) if args.all else pending(path)
+        print(json.dumps(list(rows.values())))
     else:
-        if args.id not in pending(path):
-            parser.error('Select an open note from this project’s queue')
         if not args.message.strip() or len(args.message) > 500:
             parser.error('Supply 1–500 characters of status text')
         append(path, dict(type=args.state, id=args.id, message=args.message.strip()))

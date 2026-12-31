@@ -2,10 +2,12 @@ import base64
 import http.client
 import json
 from pathlib import Path
+import sys
 import tempfile
 import threading
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/genie/scripts/runtime'))
 from notes import append, log_path, pending
 from server import preview
 
@@ -81,7 +83,8 @@ class FeedbackTests(unittest.TestCase):
             append(path, dict(type='done', id='abc'))
 
     def test_injection_only_in_preview(self):
-        for path in ['/sample', '/sample/', '/sample/index.html?demo=1']:
+        self.assertEqual(self.request('GET', '/sample?test=1')[0], 302)
+        for path in ['/sample/', '/sample/index.html?demo=1']:
             status, page = self.request('GET', path)
             self.assertEqual(status, 200)
             self.assertIn(b'/_feedback/overlay.js', page)
@@ -89,6 +92,50 @@ class FeedbackTests(unittest.TestCase):
         (self.build / 'asset.js').write_text('asset')
         self.assertEqual(self.request('GET', '/sample/asset.js'), (200, b'asset'))
         self.assertFalse(self.http.log.exists())
+
+    def test_default_has_no_adapter(self):
+        self.assertEqual(self.request('GET', '/_feedback/adapter.js')[0], 404)
+        _, html = self.request('GET', '/sample/')
+        self.assertNotIn(b'adapter.js', html)
+        self.assertNotIn(b'data-adapter', html)
+        for name in ('missing.js', '.local/secret.js', 'adapter.txt'):
+            with self.assertRaises(ValueError):
+                with preview('sample', 0, self.root, adapter=name):
+                    self.fail('Invalid adapter accepted')
+
+    def test_done_cannot_be_overwritten(self):
+        self.assertEqual(self.post(self.note), 204)
+        path = self.http.log
+        append(path, dict(type='done', id=self.note['id']))
+        with self.assertRaises(ValueError):
+            append(path, dict(type='working', id=self.note['id']))
+        self.assertEqual(pending(path), {})
+        self.assertEqual((path.parent / '.gitignore').read_text(), '*\n')
+
+    def test_import_without_final_newline_and_interrupted_log(self):
+        self.assertEqual(self.post(self.note), 204)
+        path = self.http.log
+        path.write_bytes(path.read_bytes().rstrip())
+        append(path, dict(type='working', id=self.note['id']))
+        self.assertEqual(pending(path)[self.note['id']]['status'], 'working')
+        broken = path.read_bytes() + b'{"type":'
+        path.write_bytes(broken)
+        with self.assertRaisesRegex(ValueError, 'row 3'):
+            append(path, dict(type='done', id=self.note['id']))
+        self.assertEqual(path.read_bytes(), broken)
+        self.assertEqual(self.request('GET', '/_feedback/queue', **{'X-Playtest': 'sample'})[0], 500)
+
+    def test_hidden_files_and_links(self):
+        (self.build / '.env').write_text('private')
+        (self.build / 'safe.txt').symlink_to(self.build / '.env')
+        for path in ['/sample/.env', '/sample/%2eenv', '/sample/safe.txt']:
+            self.assertEqual(self.request('GET', path)[0], 404)
+        linked = self.root / 'linked'
+        linked.mkdir()
+        (linked / 'index.html').symlink_to(self.http.log)
+        with self.assertRaises(ValueError):
+            with preview('sample', 0, self.root, build='linked'):
+                self.fail('Invalid index accepted')
 
     def test_reopen(self):
         self.assertEqual(self.post(self.note), 204)
