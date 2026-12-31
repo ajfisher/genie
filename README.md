@@ -1,4 +1,7 @@
-<img src="examples/lamp/genie.svg" alt="" width="166" align="right">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="examples/lamp/genie.svg#steady">
+  <img src="examples/lamp/genie.svg#readme" alt="" width="166" align="right">
+</picture>
 
 # Genie
 
@@ -69,4 +72,4 @@ Only serve a dedicated public directory. Keep `.local/feedback/` ignored and pri
 
 `npm test` (`make test`) runs the Node.js tests. `npm run check` (`make check`) adds syntax checks and an offline npm package install. For browser acceptance, install Chrome, run `npm ci --ignore-scripts`, then `npm run test:browser` (`make browser`). Tests use temporary projects and simulated speech.
 
-**Distribution status** — `genie-agent` is a provisional, private npm package in this checkout. No registry install, global skill, scheduled job or hosted service is required for the demo.
+**Distribution status** — Genie is unpublished. The local package uses the provisional name `genie-agent` with publishing disabled. No registry install, global skill, scheduled job or hosted service is required for the demo.

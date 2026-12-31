@@ -36,11 +36,13 @@ Use Ctrl+C to stop. Run `./node_modules/.bin/genie-agent --project lamp queue` f
 
 ## Naming and release checklist
 
-During the handoff the [genie-ai registry entry](https://registry.npmjs.org/genie-ai/latest) returned version 0.0.2 for a different project. The [genie-agent](https://registry.npmjs.org/genie-agent) and [scoped alternative](https://registry.npmjs.org/@ajfisher%2fgenie) lookups returned HTTP 404. That is a point-in-time observation. Neither name is reserved and scope ownership remains unverified.
+During the handoff the [genie-ai registry entry](https://registry.npmjs.org/genie-ai/latest) returned version 0.0.2 for a different project. The [genie-agent](https://registry.npmjs.org/genie-agent) and [scoped alternative](https://registry.npmjs.org/@ajfisher%2fgenie) lookups returned HTTP 404. That is a point-in-time observation. These lookups do not establish availability or ownership. This project has reserved neither name.
+
+The [`private: true` flag](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#private) blocks publication entirely. To [publish privately on npm](https://docs.npmjs.com/creating-and-publishing-private-packages/), use a paid npm account or organisation and a [scope](https://docs.npmjs.com/about-scopes/) it controls. Consider `@ajfisher/genie` if the maintainer controls `@ajfisher` on npm. The unscoped name `genie-agent` is public-only on npm and can stay as the CLI command either way. A private npm package leaves the GitHub repository's visibility unchanged.
 
 Before a first release, the maintainer should decide the following.
 
-1. Recheck the registry and name conflicts, confirm package and scope ownership, and choose a public name and executable. Update the manifest, lockfile, usage examples and package tests together.
+1. Recheck the registry and name conflicts, confirm package and scope ownership, and choose visibility, a package name and an executable. Update the manifest, lockfile, usage examples and package tests together.
 2. Choose a licence and review rights to the imported sources. Document supported platforms, Node.js versions and a compatibility policy for saved queues.
 3. Decide whether to include published documentation in the tarball or link to versioned GitHub pages. Keep the [npm files allowlist and private setting](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/) under review. Verify a clean checkout with `make check`, `npm ci --ignore-scripts` and `make browser`.
 4. Review the exact tarball contents, confirm the package identity, version and access settings, then obtain a separate publication decision. Keep the private flag in place until that step. The PR workflow only tests changes. There is no release trigger or token in this repository.

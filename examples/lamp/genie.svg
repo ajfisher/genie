@@ -17,15 +17,15 @@
   </defs>
   <style>
     /* #draw introduces the lamp. #lit traces the edge. #steady lights it without motion. */
-    :is(#lit, #steady):target .flame { fill: #ffdd90; filter: drop-shadow(0 0 10px #ffd46e); }
-    :is(#lit, #steady):target .finish { stroke: #ffedb5; }
-    :is(#lit, #steady):target .wash { opacity: 1; }
+    :is(#lit, #steady, #readme):target .flame { fill: #ffdd90; filter: drop-shadow(0 0 10px #ffd46e); }
+    :is(#lit, #steady, #readme):target .finish { stroke: #ffedb5; }
+    :is(#lit, #steady, #readme):target .wash { opacity: 1; }
     @media (prefers-color-scheme: light) {
       svg { stroke: #96561b; }
       #rim stop:first-child { stop-color: #804314; }
       #rim stop:nth-child(2) { stop-color: #a66119; }
       #rim stop:last-child { stop-color: #b7751d; }
-      .glint, :is(#lit, #steady):target .finish { stroke: #ab6219; }
+      .glint, :is(#lit, #steady, #readme):target .finish { stroke: #ab6219; }
     }
     @media (prefers-reduced-motion: no-preference) {
       #draw:target .pencil { animation: pencil 1.55s ease-in-out both; }
@@ -45,6 +45,34 @@
         to { stroke-dasharray: 1 1; stroke-dashoffset: 0; }
       }
       @keyframes warm { from { opacity: .64; } to { opacity: 1; } }
+
+      /* Three passes, then release the animation to the same lit state as #steady. */
+      #readme:target { --pass: 4.6s ease-in-out 3; }
+      #readme:target .pencil { animation: sketch var(--pass); }
+      #readme:target .brass { animation: unveil var(--pass); }
+      #readme:target .wash { animation: deepen var(--pass); }
+      #readme:target .finish { animation: gild var(--pass); }
+      #readme:target .flame { animation: kindle var(--pass); }
+      @keyframes sketch {
+        0%, 21% { opacity: 1; }
+        34%, 100% { opacity: 0; }
+      }
+      @keyframes unveil {
+        0% { clip-path: inset(0 100% 0 0); }
+        34%, 100% { clip-path: inset(0); }
+      }
+      @keyframes deepen {
+        0%, 34% { opacity: .64; }
+        62%, 100% { opacity: 1; }
+      }
+      @keyframes gild {
+        0%, 45% { stroke-dasharray: 1 1; stroke-dashoffset: 1; }
+        65%, 100% { stroke-dasharray: 1 1; stroke-dashoffset: 0; }
+      }
+      @keyframes kindle {
+        0%, 43% { fill-opacity: 0; filter: none; }
+        53% { fill-opacity: 1; filter: drop-shadow(0 0 13px #ffd46e); }
+      }
     }
   </style>
 
@@ -66,28 +94,30 @@
   <path stroke-width="2" d="M50 102Q46 109 38 112Q59 111 84 112Q76 108 72 103"/>
   <path stroke-width="1.4" d="M60 108L76 108"/>
 
-  <g id="lit">
-    <g id="draw">
-      <!-- A complete underdrawing remains visible ahead of the finishing pass. -->
-      <g class="pencil" opacity="0" stroke-width="1.45">
-        <path d="M28 73Q46 71 71 73C96 74 114 68 133 60Q125 67 117 77C96 105 61 111 44 98Q35 92 30 73"/>
-        <path opacity=".65" stroke-width=".8"
-              d="M62 75Q102 75 137 57M111 80Q98 104 54 106M120 77L129 63M51 101Q70 109 91 99"/>
-      </g>
-      <g class="brass">
-        <!-- The wash gathers towards the tip. -->
-        <path class="wash" opacity=".64" stroke="none" fill="url(#brass)"
-              d="M30 73C56 70 90 79 132 60C113 76 104 103 65 104Q37 104 30 73Z"/>
-        <path stroke="url(#rim)" stroke-width="2.6"
-              d="M28 73C56 70 90 79 132 60C113 76 104 103 65 104Q37 104 30 73"/>
-        <path stroke="url(#rim)" stroke-width="1.65" d="M56 77Q92 81 117 69"/>
-        <path class="glint" stroke="#ffe4a0" stroke-width="1.65" d="M75 98Q95 95 107 80"/>
+  <g id="readme">
+    <g id="lit">
+      <g id="draw">
+        <!-- A complete underdrawing remains visible ahead of the finishing pass. -->
+        <g class="pencil" opacity="0" stroke-width="1.45">
+          <path d="M28 73Q46 71 71 73C96 74 114 68 133 60Q125 67 117 77C96 105 61 111 44 98Q35 92 30 73"/>
+          <path opacity=".65" stroke-width=".8"
+                d="M62 75Q102 75 137 57M111 80Q98 104 54 106M120 77L129 63M51 101Q70 109 91 99"/>
+        </g>
+        <g class="brass">
+          <!-- The wash gathers towards the tip. -->
+          <path class="wash" opacity=".64" stroke="none" fill="url(#brass)"
+                d="M30 73C56 70 90 79 132 60C113 76 104 103 65 104Q37 104 30 73Z"/>
+          <path stroke="url(#rim)" stroke-width="2.6"
+                d="M28 73C56 70 90 79 132 60C113 76 104 103 65 104Q37 104 30 73"/>
+          <path stroke="url(#rim)" stroke-width="1.65" d="M56 77Q92 81 117 69"/>
+          <path class="glint" stroke="#ffe4a0" stroke-width="1.65" d="M75 98Q95 95 107 80"/>
 
-        <!-- A single finishing pass from the handle to the tip of the spout. -->
-        <path class="finish" pathLength="1" stroke="url(#rim)" stroke-width="1.4"
-              d="M40 92C11 96 -1 80 9 70C15 64 24 69 30 73Q37 104 65 104C104 103 113 76 132 60"/>
+          <!-- A single finishing pass from the handle to the tip of the spout. -->
+          <path class="finish" pathLength="1" stroke="url(#rim)" stroke-width="1.4"
+                d="M40 92C11 96 -1 80 9 70C15 64 24 69 30 73Q37 104 65 104C104 103 113 76 132 60"/>
+        </g>
       </g>
+      <path class="flame" d="M116 46Q120 30 108 23Q119 25 125 6Q127 26 138 28Q120 29 116 46Z"/>
     </g>
-    <path class="flame" d="M116 46Q120 30 108 23Q119 25 125 6Q127 26 138 28Q120 29 116 46Z"/>
   </g>
 </svg>
