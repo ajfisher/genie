@@ -9,7 +9,7 @@
     "url": "git+https://github.com/ajfisher/genie.git"
   },
   "bin": {
-    "genie-agent": "bin/genie-agent.cjs"
+    "genie-agent": "skills/genie/scripts/genie.cjs"
   },
   "os": [
     "darwin",
@@ -19,22 +19,25 @@
     "node": ">=22"
   },
   "files": [
-    "bin/genie-agent.cjs",
     "skills/genie/SKILL.md",
     "skills/genie/agents/openai.yaml",
-    "skills/genie/scripts/genie.py",
-    "skills/genie/scripts/runtime/notes.py",
-    "skills/genie/scripts/runtime/server.py",
-    "skills/genie/scripts/runtime/live.py",
+    "skills/genie/scripts/genie.cjs",
+    "skills/genie/scripts/runtime/notes.cjs",
+    "skills/genie/scripts/runtime/server.cjs",
+    "skills/genie/scripts/runtime/live.cjs",
     "skills/genie/scripts/runtime/overlay.js",
     "examples/lamp/index.html",
     "examples/lamp.adapter.js"
   ],
   "scripts": {
-    "demo": "make demo",
-    "test": "make test",
-    "check": "make check",
-    "test:browser": "make browser"
+    "demo": "node skills/genie/scripts/genie.cjs --project lamp preview --build examples/lamp --adapter examples/lamp.adapter.js --port 0",
+    "queue": "node skills/genie/scripts/genie.cjs --project lamp queue",
+    "watch": "node skills/genie/scripts/genie.cjs --project lamp watch",
+    "install-skill": "node tools/install-skill.cjs",
+    "test": "node tools/guard.cjs focused node --test --test-concurrency=1 tests/*.test.cjs",
+    "package-check": "node tools/guard.cjs focused node --check skills/genie/scripts/runtime/overlay.js && node tools/guard.cjs focused node --check examples/lamp.adapter.js && node tools/guard.cjs focused node tests/check-package.cjs",
+    "check": "npm test && npm run package-check",
+    "test:browser": "node tools/guard.cjs focused node tests/browser.cjs"
   },
   "devDependencies": {
     "playwright": "1.66.1"

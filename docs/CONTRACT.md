@@ -2,12 +2,12 @@
 
 ## Static preview
 
-The preview works on macOS and Linux with Python 3.10+ and POSIX file locks. In the source checkout, set the target and invoke the CLI.
+The preview works on macOS and Linux with Node.js 22+. In the source checkout, set the target and invoke the CLI.
 
 ```sh
 app="$HOME/dev/sketchbook"
-cli="$PWD/skills/genie/scripts/genie.py"
-python3 -IB "$cli" --root "$app" --project sketchbook preview --build dist --port 0
+cli="$PWD/skills/genie/scripts/genie.cjs"
+node "$cli" --root "$app" --project sketchbook preview --build dist --port 0
 ```
 
 - Use a slug matching `[a-z0-9]+(?:-[a-z0-9]+)*`. The default build is `dist/<slug>` and the default port is 8765. Port 0 requests a free port. The server prints its URL to stdout.
@@ -62,7 +62,11 @@ Each line is an append-only event with a UTC timestamp. The following example is
 
 A note or follow-up may include a `shot` basename. Read `shots` on a replayed entry for the list. The `dictated` flag records use of the speech feature. No audio is recorded by Genie. The pending array includes unanswered and working notes. The `--all` view includes the current state of each ID, while the JSONL retains its full event history.
 
-One exclusive file lock covers an append and its status checks. Readers take a shared lock. Use a single agent processor per queue. There is no lease across investigation and testing. Logs remain local until explicitly removed. A truncated JSON row is reported for manual repair. Back up a private copy before recovery.
+The Node.js CLI reads the original JSONL and attachments in place. Stop the Python preview, watchers and processors before switching a queue to Node.js. The two implementations use different locks and must never run against the same log at the same time.
+
+Genie creates a temporary `.local/feedback/<slug>.jsonl.lock` directory to serialise access. A writer holds the lock across status checks and the append. Readers of an existing log acquire the same lock. Use one agent processor per queue because the lock is released between commands, including while an agent investigates or tests a fix.
+
+Lock waits are bounded. If a timeout persists after a crash, confirm that all previews, watchers, readers and writers for that queue have stopped before removing the empty lock directory with `rmdir`. Keep the log and image directory intact. A truncated JSON row is reported for manual repair. Back up a private copy before recovery. Logs remain local until explicitly removed.
 
 ## HTTP boundary
 

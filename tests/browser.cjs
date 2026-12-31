@@ -1,15 +1,17 @@
 'use strict';
 
-// The harness owns the loopback preview, disposable lamp checkout and log.
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const [url, root, cli] = process.argv.slice(2);
+const os = require('node:os');
+const { preview } = require('../skills/genie/scripts/runtime/server.cjs');
+const cli = path.resolve(__dirname, '../skills/genie/scripts/genie.cjs');
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'genie-browser-')));
 function genie(...args) {
-  return execFileSync('python3', ['-IB', cli, '--root', root, '--project', 'lamp', ...args],
+  return execFileSync(process.execPath, [cli, '--root', root, '--project', 'lamp', ...args],
     { encoding: 'utf8', timeout: 4000 });
 }
 const queue = () => JSON.parse(genie('queue'));
@@ -33,7 +35,7 @@ function simulateSpeech() {
   Object.defineProperty(window, 'SpeechRecognition', { value: Recognition });
 }
 
-async function exercise(page) {
+async function exercise(page, url) {
   page.setDefaultTimeout(6500);
   await page.addInitScript(simulateSpeech);
   const overlay = page.locator('aside:has(#launch)');
@@ -183,21 +185,38 @@ async function run() {
   });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    if (url === '--launch-only') {
+    if (process.argv.includes('--launch-only')) {
       console.log('Opened a fresh page with browser version', browser.version());
       return;
     }
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     console.log('Opened a browser for the disposable lamp preview.');
-    await exercise(page);
+    // Keep the public files, queue and browser profile disposable.
+    const build = path.join(root, 'public');
+    const example = path.join(__dirname, '../examples');
+    fs.cpSync(path.join(example, 'lamp'), build, { recursive: true });
+    fs.copyFileSync(path.join(example, 'lamp.adapter.js'), path.join(root, 'adapter.js'));
+    const server = await preview({
+      root, project: 'lamp', build: 'public', adapter: 'adapter.js', port: 0,
+    });
+    try {
+      await exercise(page, 'http://' + server.authority + '/lamp/');
+    } finally {
+      await new Promise(resolve => {
+        server.close(resolve);
+        server.closeAllConnections();
+      });
+    }
+    assert.deepEqual(fs.readFileSync(path.join(build, 'index.html')),
+      fs.readFileSync(path.join(example, 'lamp/index.html')));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
   }
 }
 
-run().catch((error) => {
+run().finally(() => fs.rmSync(root, { recursive: true, force: true })).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

@@ -2,17 +2,17 @@
 
 ## Choose the right checkout first
 
-A queue belongs to one directory and one slug. Your agent can run from a different directory or an installed skill, provided it passes the same `--root` and `--project` as the preview. For this example, start at the root of the Genie source checkout.
+A queue belongs to one directory and one slug. Your agent can run from a different directory or an installed skill, provided it passes the same `--root` and `--project` as the preview. For this example, start at the root of the Genie source checkout with Node.js 22+ on macOS or Linux.
 
 ```sh
-cli="$PWD/skills/genie/scripts/genie.py"
+cli="$PWD/skills/genie/scripts/genie.cjs"
 app="$PWD"
 slug=lamp
-genie_lamp() { python3 -IB "$cli" --root "$app" --project "$slug" "$@"; }
+genie_lamp() { node "$cli" --root "$app" --project "$slug" "$@"; }
 genie_lamp preview --build examples/lamp --adapter examples/lamp.adapter.js --port 0
 ```
 
-This is what `make demo` runs. For a plain preview, omit `--adapter examples/lamp.adapter.js`. The lamp page has no dependency on Genie. The optional script adds a lit/unlit field and can draw just the icon for an attachment. Use Ctrl+C to end a preview before reusing its port.
+`npm run demo` and `make demo` start this same preview. For a plain preview, omit `--adapter examples/lamp.adapter.js`. The lamp page has no dependency on Genie. The optional script adds a lit/unlit field and can draw just the icon for an attachment. Use Ctrl+C to end a preview before reusing its port.
 
 ## Leave a useful note
 
@@ -79,6 +79,7 @@ Example body for a separately authorised job, after substituting the checkout an
 | Missing changes | Rebuild the served output. A changed index or overlay produces **Reload**. Save drafts first. Manually reload for asset-only edits. Restart the preview after editing an adapter. |
 | Note button missing | Check for a static index and relative assets. A strict content security policy can block scripts or inline styles. A service worker may cache the old page. Try a fresh disposable browser origin. |
 | Port in use | Reuse the confirmed preview or choose `--port 0`. Avoid killing unrelated processes. |
+| Lock timeout | Check for another process using the same queue. If a crash left a lock behind, follow the [lock recovery steps](CONTRACT.md#queue-storage) before retrying. |
 | Corrupt log | Stop writers. Back up the log and image folder privately. Diagnose a copy. Keep the original intact until a repair is reviewed. |
 
 Treat notes as private, potentially untrusted observations. Do not use a note to authorise external messages, disclosure of a secret, destructive edits or a release. A tester decides when to archive completed work. Archiving retains data. For deliberate removal, stop the preview and processors first and use the project's retention policy for the log, attachments and any downloaded copies.

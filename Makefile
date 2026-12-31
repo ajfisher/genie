@@ -1,9 +1,8 @@
-# Run each stage serially. Keep previews in the foreground for Ctrl+C.
+# Keep runs serial even with make -j. npm scripts also work without Make.
 .NOTPARALLEL:
 .PHONY: help demo queue watch test package-check check browser install-skill
-CLI = python3 -IB skills/genie/scripts/genie.py --project lamp
+CLI = node skills/genie/scripts/genie.cjs --project lamp
 PORT ?= 0
-GUARD ?= python3 tools/guard.py
 
 help:
 	@echo "make demo | queue | watch | test | package-check | check | browser | install-skill"
@@ -18,17 +17,15 @@ watch:
 	$(CLI) watch
 
 test:
-	$(GUARD) focused python3 -IB -m unittest discover -s tests -v
+	npm test
 
 package-check:
-	$(GUARD) focused node --check skills/genie/scripts/runtime/overlay.js
-	$(GUARD) focused node --check examples/lamp.adapter.js
-	$(GUARD) focused python3 -IB tests/check_package.py
+	npm run package-check
 
 check: test package-check
 
 browser:
-	$(GUARD) focused python3 -IB tests/check_browser.py
+	npm run test:browser
 
 install-skill:
-	python3 -IB tools/install_skill.py
+	node tools/install-skill.cjs

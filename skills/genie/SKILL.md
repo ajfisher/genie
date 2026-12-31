@@ -5,7 +5,7 @@ description: Start a local Genie feedback preview, inspect a project's playtest 
 
 # Genie
 
-Resolve [the CLI](scripts/genie.py) relative to this file. It runs on macOS or Linux with Python 3.10+. Set `cli` to its absolute path, `root` to the **target checkout**, and `slug` to the lowercase project name. Match the running preview's checkout and slug before interpreting an empty queue. Worktrees have separate logs even if their ports and slugs match.
+Resolve [the CLI](scripts/genie.cjs) relative to this file. It runs on macOS or Linux with Node.js 22+. Set `cli` to its absolute path, `root` to the **target checkout**, and `slug` to the lowercase project name. Match the running preview's checkout and slug before interpreting an empty queue. Worktrees have separate logs even if their ports and slugs match. When upgrading, stop any legacy preview, watcher and processor before using this version on the same log. The locking protocols differ.
 
 ## Choose the requested mode
 
@@ -14,8 +14,8 @@ Resolve [the CLI](scripts/genie.py) relative to this file. It runs on macOS or L
 - **Process** the authorised subset or, for a full pass, work until the actionable queue is clear. Follow the target’s validation, review and release rules.
 
 ```sh
-python3 -IB "$cli" --root "$root" --project "$slug" queue
-python3 -IB "$cli" --root "$root" --project "$slug" preview --build dist --port 0
+node "$cli" --root "$root" --project "$slug" queue
+node "$cli" --root "$root" --project "$slug" preview --build dist --port 0
 ```
 
 Share the printed loopback URL. Track the foreground process and honour host rules for long-running jobs. Use a stable port when browser storage matters. Press **N** or **Note** and save to populate **Queue**. Only create synthetic test notes in a disposable checkout unless asked.
@@ -32,9 +32,9 @@ Share the printed loopback URL. Track the foreground process and honour host rul
 Use the exact ID and your own status message as separate arguments. These are examples of distinct outcomes.
 
 ```sh
-python3 -IB "$cli" --root "$root" --project "$slug" status "$id" working "Checking the return path on a phone."
-python3 -IB "$cli" --root "$root" --project "$slug" status "$id" required "Which screen should Back return to?"
-python3 -IB "$cli" --root "$root" --project "$slug" status "$id" done "Back now returns to the same step. Checked desktop and phone."
+node "$cli" --root "$root" --project "$slug" status "$id" working "Checking the return path on a phone."
+node "$cli" --root "$root" --project "$slug" status "$id" required "Which screen should Back return to?"
+node "$cli" --root "$root" --project "$slug" status "$id" done "Back now returns to the same step. Checked desktop and phone."
 ```
 
 The browser polls for display changes. `watch` prints changing pending snapshots. Neither starts an agent. Only run another pass on request or through a separately authorised scheduler.

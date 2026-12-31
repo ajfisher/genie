@@ -39,12 +39,14 @@ Only reusable code, tests, instructions and the synthetic lamp were transferred.
 
 ## What moved and what changed
 
+The earlier Genie CLI ran as `python3 -IB skills/genie/scripts/genie.py`. This repository now uses `node skills/genie/scripts/genie.cjs` on Node.js 22+ for macOS and Linux. The preview, queue, skill installer, tests and process guard all run on Node.js. Existing JSONL and attachments keep their format. [Stop the old tools](CONTRACT.md#queue-storage) before switching a queue to the new locking protocol.
+
 | Area | Current owner | Behaviour |
 | --- | --- | --- |
 | Agent guidance | [SKILL.md](../skills/genie/SKILL.md) and [metadata](../skills/genie/agents/openai.yaml) | Inspection, preview and authorised passes have separate behaviours. |
-| Entry point | [genie.py](../skills/genie/scripts/genie.py) | One implementation for a checkout, installed skill or [npm command](../bin/genie-agent.cjs). Explicit target paths replace the old Make environment. |
-| Private state | [notes.py](../skills/genie/scripts/runtime/notes.py) | Compatible JSONL, per-file locking, deduplication, priority and history. Completed notes reject stale status writes under the lock. |
-| Static preview | [server.py](../skills/genie/scripts/runtime/server.py) and [live.py](../skills/genie/scripts/runtime/live.py) | IPv4 loopback, public subdirectory, in-memory injection, revision digest and manual reload. |
+| Entry point | [genie.cjs](../skills/genie/scripts/genie.cjs) | One implementation for a checkout, installed skill or [npm command](../package.json). Explicit target paths replace the old Make environment. |
+| Private state | [notes.cjs](../skills/genie/scripts/runtime/notes.cjs) | Compatible JSONL, per-project locking, deduplication, priority and history. Completed notes reject stale status writes under the lock. |
+| Static preview | [server.cjs](../skills/genie/scripts/runtime/server.cjs) and [live.cjs](../skills/genie/scripts/runtime/live.cjs) | IPv4 loopback, public subdirectory, in-memory injection, revision digest and manual reload. |
 | Interaction | [overlay.js](../skills/genie/scripts/runtime/overlay.js) | Shadow DOM, keyboard controls, draft recovery, dictation, queue, optional capture, polling. No automatic game detection by slug. |
 | Consumer example | [lamp](../examples/lamp/index.html) and [adapter](../examples/lamp.adapter.js) | The same HTML works with and without context and image hooks. |
 | Verification | [tests](../tests) and [Makefile](../Makefile) | Temporary directories, CLI and browser isolation, simulated speech, a real local tarball install and shutdown checks. |
@@ -75,7 +77,7 @@ The host supplied two additional behaviours. It exposed a freshly rendered WebGL
 ## Suggested next work
 
 1. **Second real consumer.** Try a non-game static app. Check input shortcuts, navigation, CSP and asset paths. Record which needs belong in an adapter. Treat dev-server proxying and server-backed apps as a separate design.
-2. **Before concurrent agents or long-lived installations.** Define ownership leases or versioned writes, schema migrations, repair of interrupted logs, retention and deletion. File locking only serialises individual writes. Current readers replay the whole file.
-3. **Before public distribution.** Decide the supported hosts, Python dependency, npm identity and licence. Consider native Windows locking or a single-runtime implementation only after measuring demand. Follow the [release checklist](DISTRIBUTION.md).
+2. **Before concurrent agents or long-lived installations.** Define ownership leases or versioned writes, schema migrations, repair of interrupted logs, retention and deletion. The lock serialises individual reads and writes. Current readers replay the whole file.
+3. **Before public distribution.** Confirm the supported hosts and Node.js versions, npm identity and licence. Follow the [release checklist](DISTRIBUTION.md).
 
 A good first prompt in the new repository is “Read docs/GENIE_HANDOFF.md, run the lamp acceptance checks, then help me try Genie on a second local app. Keep the current Hearthvale integration and schedules untouched.”

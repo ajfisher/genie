@@ -15,13 +15,13 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 22
           package-manager-cache: false
-      - run: make check
+      - run: npm run check
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Install the matching Playwright headless shell
         run: PLAYWRIGHT_BROWSERS_PATH=0 node_modules/.bin/playwright install --only-shell chromium
-      - run: make browser
+      - run: npm run test:browser
         env:
           GENIE_BROWSER: shell
           PLAYWRIGHT_BROWSERS_PATH: '0'
