@@ -1,9 +1,9 @@
+# Genie
+
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="examples/lamp/genie.svg#steady">
   <img src="examples/lamp/genie.svg#readme" alt="" width="166" align="right">
 </picture>
-
-# Genie
 
 An agent workflow and skill for giving feedback while you use a web app.
 
