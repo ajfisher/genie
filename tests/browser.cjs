@@ -171,18 +171,25 @@ async function exercise(page) {
 }
 
 async function run() {
+  // Hosted runners can spend most of a short launch budget starting system Chrome.
+  const shell = process.env.GENIE_BROWSER === 'shell';
+  console.log('Launching', shell ? 'Playwright headless shell' : 'system Chrome');
   const browser = await chromium.launch({
-    channel: 'chrome',
-    timeout: 8000,
+    channel: shell ? undefined : 'chrome',
+    timeout: 12000,
     // Prevent the macOS updater from keeping Chrome's output pipes open.
     args: ['--genie-worker', '--disable-background-networking',
       ...(process.platform === 'darwin' ? ['--disable-updater-scheduler'] : [])],
   });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    if (url === '--launch-only') {
+      console.log('Opened a fresh page with browser version', browser.version());
+      return;
+    }
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    console.log('Opened Chrome for the disposable lamp preview.');
+    console.log('Opened a browser for the disposable lamp preview.');
     await exercise(page);
     assert.deepEqual(errors, []);
   } finally {
