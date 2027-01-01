@@ -1,0 +1,31 @@
+name: Genie review
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  review-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm run check
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install the matching Playwright headless shell
+        run: PLAYWRIGHT_BROWSERS_PATH=0 node_modules/.bin/playwright install --only-shell chromium
+      - run: npm run test:browser
+        env:
+          GENIE_BROWSER: shell
+          PLAYWRIGHT_BROWSERS_PATH: '0'
+      - name: Check working tree after tests
+        run: |
+          git diff --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"

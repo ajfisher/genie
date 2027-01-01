@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genie · The lantern test</title>
+<style>
+  :root {color-scheme:dark}
+  body {margin:0; min-height:100svh; display:grid; place-items:center; background:#122823; color:#fff1d6; font:18px/1.55 system-ui,sans-serif}
+  main {text-align:center; padding:8rem 1.25rem 2rem; max-width:34rem}
+  img {display:block; width:clamp(12.5rem, 50vw, 16.25rem); height:auto; margin:-1.1rem auto}
+  body.lit {background:radial-gradient(ellipse at 50% 42%,#806434 0,#293b28 32%,#122823 64%)}
+  h1 {font:normal clamp(2rem,6vw,3.2rem) Georgia,serif; margin:.2em auto}
+  button {background:#edc273; font:inherit; font-weight:600; color:#162e24; border:0; border-radius:.65em; padding:.65em 1em; cursor:pointer}
+</style>
+<main>
+  <img src="genie.svg" width="540" height="465" alt="Genie">
+  <h1>The lantern test</h1>
+  <p>Try the lamp. Press <kbd>N</kbd> to suggest a change in the local preview, then open the queue.</p>
+  <button type="button" aria-pressed="false">Light the lamp</button>
+</main>
+<script>
+  const mark = document.querySelector('main img');
+  const lamp = document.querySelector('button');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  if (!reduced.matches) mark.src = 'genie.svg#draw';
+  function showLamp(on) {
+    mark.src = on ? (reduced.matches ? 'genie.svg#steady' : 'genie.svg#lit') : 'genie.svg';
+  }
+  reduced.onchange = () => showLamp(document.body.classList.contains('lit'));
+  lamp.onclick = () => {
+    const on = document.body.classList.toggle('lit');
+    showLamp(on);
+    lamp.setAttribute('aria-pressed', String(on));
+    lamp.textContent = on ? 'Put out the lamp' : 'Light the lamp';
+  };
+</script>
+</html>

@@ -1,0 +1,67 @@
+{
+  "name": "@ajfisher/genie",
+  "version": "0.1.0-rc.0",
+  "description": "Collect in-app feedback on a local preview and work through a project-scoped queue with a coding agent.",
+  "keywords": [
+    "genie",
+    "feedback",
+    "coding-agents",
+    "codex",
+    "playtesting",
+    "local-preview",
+    "cli"
+  ],
+  "homepage": "https://github.com/ajfisher/genie#readme",
+  "bugs": {
+    "url": "https://github.com/ajfisher/genie/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ajfisher/genie.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "bin": {
+    "genie-agent": "tools/npm-cli.cjs"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "tools/npm-cli.cjs",
+    "tools/install-skill.cjs",
+    "skills/genie/SKILL.md",
+    "skills/genie/agents/openai.yaml",
+    "skills/genie/scripts/genie.cjs",
+    "skills/genie/scripts/runtime/notes.cjs",
+    "skills/genie/scripts/runtime/server.cjs",
+    "skills/genie/scripts/runtime/live.cjs",
+    "skills/genie/scripts/runtime/overlay.js",
+    "examples/lamp/index.html",
+    "examples/lamp/genie.svg",
+    "examples/lamp.adapter.js",
+    "docs/CONTRACT.md",
+    "docs/WORKFLOW.md"
+  ],
+  "scripts": {
+    "demo": "node skills/genie/scripts/genie.cjs --project lamp preview --build examples/lamp --adapter examples/lamp.adapter.js --port 0",
+    "queue": "node skills/genie/scripts/genie.cjs --project lamp queue",
+    "watch": "node skills/genie/scripts/genie.cjs --project lamp watch",
+    "install-skill": "node tools/install-skill.cjs",
+    "test": "node tools/guard.cjs focused node --test --test-concurrency=1 tests/*.test.cjs",
+    "package-check": "node tools/guard.cjs focused node --check skills/genie/scripts/runtime/overlay.js && node tools/guard.cjs focused node --check examples/lamp.adapter.js && node tools/guard.cjs focused node tests/check-package.cjs",
+    "check": "npm test && npm run package-check",
+    "test:browser": "node tools/guard.cjs focused node tests/browser.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}
