@@ -35,12 +35,6 @@ test('Release Please tracks a single package and stable v-prefixed tags', () => 
   assert.notEqual(config['include-v-in-tag'], false);
   assert.deepEqual(Object.keys(config.packages), ['.']);
   assert.equal(config.packages['.']['package-name'], pkg.name);
-  assert.deepEqual(Object.keys(versions), ['.']);
-  // The zero manifest marks the unpublished bootstrap. Release Please replaces it.
-  if (versions['.'] === '0.0.0') {
-    assert.equal(pkg.version, config['initial-version'] + '-rc.0');
-  } else {
-    assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
-    assert.equal(versions['.'], pkg.version);
-  }
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual(versions, { '.': pkg.version });
 });
