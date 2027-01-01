@@ -78,6 +78,6 @@ The host supplied two additional behaviours. It exposed a freshly rendered WebGL
 
 1. **Second real consumer.** Try a non-game static app. Check input shortcuts, navigation, CSP and asset paths. Record which needs belong in an adapter. Treat dev-server proxying and server-backed apps as a separate design.
 2. **Before concurrent agents or long-lived installations.** Define ownership leases or versioned writes, schema migrations, repair of interrupted logs, retention and deletion. The lock serialises individual reads and writes. Current readers replay the whole file.
-3. **Before public distribution.** Confirm the supported hosts and Node.js versions, npm identity and licence. Follow the [release checklist](DISTRIBUTION.md).
+3. **Public distribution.** Use the [release checklist](DISTRIBUTION.md) for the MIT-licensed `@ajfisher/genie` package, Release Please and manual npm publication.
 
 A good first prompt in the new repository is “Read docs/GENIE_HANDOFF.md, run the lamp acceptance checks, then help me try Genie on a second local app. Keep the current Hearthvale integration and schedules untouched.”

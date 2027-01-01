@@ -5,7 +5,8 @@ const path = require('node:path');
 const os = require('node:os');
 const manifest = require('../package.json');
 
-function install(home) {
+function install() {
+  const home = process.env.CODEX_HOME || '~/.codex';
   const prefix = 'skills/genie/';
   const source = path.resolve(__dirname, '..', prefix);
   const files = manifest.files.filter(name => name.startsWith(prefix))
@@ -19,7 +20,8 @@ function install(home) {
     throw new Error('Incomplete Genie skill. Check the package contents.');
   }
 
-  const parent = path.resolve(home, 'skills');
+  const base = home === '~' || home.startsWith('~/') ? path.join(os.homedir(), home.slice(1)) : home;
+  const parent = path.resolve(base, 'skills');
   const target = path.join(parent, 'genie');
   fs.mkdirSync(parent, { recursive: true });
   try {
@@ -36,10 +38,12 @@ function install(home) {
   console.log(`Installed ${target}. Open a new Codex session to try $genie.`);
 }
 
-try {
-  const home = process.env.CODEX_HOME || '~/.codex';
-  install(home === '~' || home.startsWith('~/') ? path.join(os.homedir(), home.slice(1)) : home);
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+module.exports = { install };
+if (require.main === module) {
+  try {
+    install();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

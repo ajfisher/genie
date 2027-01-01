@@ -1,48 +1,76 @@
-# Distribution decisions
+# Releasing @ajfisher/genie
 
-The source checkout is usable now. **No package has been published by this project.** The package name `genie-agent` and version `0.1.0-dev.0` are placeholders for testing. [package.json](../package.json) sets `private: true` and `UNLICENSED` pending an explicit licensing and distribution decision.
+Genie follows [Presso’s release process](https://github.com/ajfisher/presso/blob/main/docs/release-process.md) for one package. [Release](../.github/workflows/release.yml) maintains the version, changelog, Git tag and GitHub Release. [Publish npm Packages](../.github/workflows/publish-npm.yml) runs only when dispatched by a maintainer. Its default is a dry run. Merging a PR never publishes to npm.
 
-## Ways to run it
+## Try the package before publication
 
-All three paths use Node.js 22+ on macOS or Linux. The CLI uses only built-in modules. Make is optional.
-
-| Method | What to use | Requirements |
-| --- | --- | --- |
-| Source | `node skills/genie/scripts/genie.cjs --help` | Run directly from source. For the lamp, use `npm run demo` or `make demo`. |
-| Codex | Point a session at [SKILL.md](../skills/genie/SKILL.md), or run `npm run install-skill` or `make install-skill` | Keep the CLI, runtime and metadata together in the skill folder. |
-| Local npm tarball | Install a locally packed file into a disposable app | Use npm to pack and install. There are no runtime npm dependencies. |
-
-The installer copies only the skill files in the package manifest to `$CODEX_HOME/skills/genie`, defaulting to `~/.codex/skills/genie`. Existing destinations are left untouched. To rehearse safely, set `CODEX_HOME` to an empty temporary directory. To upgrade, compare the installed copy against the reviewed source, preserve any local edits and move the existing folder aside before installing. Start a fresh session afterward. No installer creates a scheduler.
-
-## Exercise npm locally
-
-`make package-check` packs the actual tarball, verifies every filename, installs it offline in a temporary consumer with lifecycle scripts disabled, starts its executable, saves a synthetic note, checks which checkout received it and stops the server. It requires no npm credentials.
-
-To inspect the package yourself, start in the Genie repository root.
+From a Genie checkout on macOS or Linux with Node.js 22+ and npm, run the following. The offline tests need no npm login.
 
 ```sh
-npm pack --dry-run --ignore-scripts --offline
-demo="$(mktemp -d)"
-archive="$(npm pack --silent --offline --ignore-scripts --pack-destination "$demo")"
-mkdir "$demo/app"
-cp -R examples/lamp "$demo/app/public"
-cd "$demo/app"
-printf '%s\n' '{"private":true}' > package.json
-npm install --offline --ignore-scripts --no-save --no-audit --no-fund "$demo/$archive"
-./node_modules/.bin/genie-agent --project lamp preview --build public --port 0
+make release-check
+version=$(node -p "require('./package.json').version")
+archive="$PWD/.local/packages/ajfisher-genie-$version.tgz"
+tar -tzf "$archive"
 ```
 
-Use Ctrl+C to stop. Run `./node_modules/.bin/genie-agent --project lamp queue` from that same app. This example demonstrates the generic preview. The `genie-agent` executable points directly to [the skill CLI](../skills/genie/scripts/genie.cjs). The CLI loads its runtime relative to that file and uses the caller’s working directory as the project root unless you supply `--root`. The package includes the CLI, runtime, skill metadata, lamp and adapter. The development tools, tests, workflow, private logs and captured files are excluded. Playwright is development-only.
+`make release-check` runs the serial tests and `make release-pack`. The latter checks syntax, packs the allowlist, installs the tarball offline into a disposable app, exercises the CLI, demo and standalone skill with a temporary Codex home and retains the tested bytes. Playwright, development tools, workflows, handoff notes, feedback and credentials stay out of the package. The published CLI uses only Node.js built-ins. The MIT licence, lamp, adapter, workflow and contract travel with it.
 
-## Naming and release checklist
+Keep the archive variable in that terminal and try the same install a consumer would use.
 
-During the handoff the [genie-ai registry entry](https://registry.npmjs.org/genie-ai/latest) returned version 0.0.2 for a different project. The [genie-agent](https://registry.npmjs.org/genie-agent) and [scoped alternative](https://registry.npmjs.org/@ajfisher%2fgenie) lookups returned HTTP 404. That is a point-in-time observation. These lookups do not establish availability or ownership. This project has reserved neither name.
+```sh
+demo=$(mktemp -d) && cd "$demo"
+mkdir genie-consumer && cd genie-consumer
+git init
+npm init -y
+printf 'node_modules/\n.local/feedback/\n' > .gitignore
+npm install --save-dev "$archive"
+npx @ajfisher/genie --version
+npx @ajfisher/genie init-demo
+npx @ajfisher/genie demo
+```
 
-The [`private: true` flag](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#private) blocks publication entirely. To [publish privately on npm](https://docs.npmjs.com/creating-and-publishing-private-packages/), use a paid npm account or organisation and a [scope](https://docs.npmjs.com/about-scopes/) it controls. Consider `@ajfisher/genie` if the maintainer controls `@ajfisher` on npm. The unscoped name `genie-agent` is public-only on npm and can stay as the CLI command either way. A private npm package leaves the GitHub repository's visibility unchanged.
+The demo lives in a fresh temporary directory outside the Genie checkout. Save a note in the browser. From the consumer directory in a second terminal run `npx @ajfisher/genie --project lamp queue`. Check the ID, set a status and verify it appears in **Queue**. Confirm the log lives under the consumer’s ignored `.local/feedback/`. Press Ctrl+C in the first terminal. See [the README](../README.md) for agent setup and working with an existing app.
 
-Before a first release, the maintainer should decide the following.
+## First release only
 
-1. Recheck the registry and name conflicts, confirm package and scope ownership, and choose visibility, a package name and an executable. Update the manifest, lockfile, usage examples and package tests together.
-2. Choose a licence and review rights to the imported sources. Document supported platforms, Node.js versions and a compatibility policy for saved queues.
-3. Decide whether to include published documentation in the tarball or link to versioned GitHub pages. Keep the [npm files allowlist and private setting](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/) under review. Verify a clean checkout with `make check`, `npm ci --ignore-scripts` and `make browser`.
-4. Review the exact tarball contents, confirm the package identity, version and access settings, then obtain a separate publication decision. Keep the private flag in place until that step. The PR workflow only tests changes. There is no release trigger or token in this repository.
+npm requires an [existing package for trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/). The release candidate creates the public package under the `next` tag. The stable version goes through GitHub Actions. No long-lived token is needed.
+
+1. Merge the reviewed setup PR with the conventional `feat:` commit intact, or use a `feat:` squash title. Keep the generated Release Please PR open for now. The zero in the initial [manifest](../.release-please-manifest.json) means there is no prior release. The [configuration](../release-please-config.json) requests 0.1.0 for the first release.
+2. Verify the release PR, including the [review gate](../.github/workflows/review.yml). If GitHub shows **Approve workflows to run** on a bot PR, [approve the checks](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow) and wait for the current commit to pass. Check that the version, lockfile, manifest and changelog agree.
+3. From a clean checkout of the merged setup commit on `main`, before merging the release PR, run the rehearsal below. Use `npm login` if needed. Confirm `npm whoami` returns `ajfisher` and review the file list.
+
+```sh
+npm whoami --registry=https://registry.npmjs.org
+make release-check
+archive=.local/packages/ajfisher-genie-0.1.0-rc.0.tgz
+npm publish "$archive" --access public --tag next --ignore-scripts --dry-run
+```
+
+4. When ready to make the candidate public, run the following once with your npm account and 2FA. This publishes the tested candidate and leaves the stable version for Actions.
+
+```sh
+npm publish "$archive" --access public --tag next --ignore-scripts
+npm view @ajfisher/genie@next version
+```
+
+5. In [npm package settings](https://www.npmjs.com/package/@ajfisher/genie/access), add a **GitHub Actions** trusted publisher. Use the following exact values. Configure it when you are ready for the stable release. [npm requires the first successful trusted publish within two days](https://docs.npmjs.com/trusted-publishers/). Recreate the configuration if it expires.
+
+| Field | Value |
+| --- | --- |
+| Organisation or user | `ajfisher` |
+| Repository | `genie` |
+| Workflow filename | `publish-npm.yml` |
+| Environment | Leave blank |
+| Allowed action | Enable direct `npm publish` |
+
+6. Continue with the regular release steps. To smoke-test the public candidate first, use `npm install --save-dev @ajfisher/genie@next` in a fresh project. Once the stable version is available, use `npm install --save-dev @ajfisher/genie`. The bootstrap `next` tag continues to point at the candidate until a maintainer updates or removes it.
+
+## Regular releases
+
+- Use conventional commits on `main`. A `fix:` drives a patch and a `feat:` drives a minor. Before 1.0, breaking changes drive a minor. Include migration instructions for any queue format change. Stop older writers before upgrading an existing queue and keep a private backup.
+- Release Please opens or updates its PR on pushes to `main`. Keep GitHub Actions creation of PRs enabled. Preserve the generated PR body so Release Please can parse it after merge. Edit the changelog for release notes.
+- Review the candidate and run `make release-check`. Verify the current PR gate and browser checks. The maintainer merges the release PR. Wait for **Release** to create the matching GitHub Release and `vX.Y.Z` tag.
+- In [Publish npm Packages](https://github.com/ajfisher/genie/actions/workflows/publish-npm.yml) select `main`, leave `dry_run` checked and inspect the package, version and files. A dry run does not test npm trust. Run again on the same commit with `dry_run` unchecked only when ready to publish. Real publication requires the stable manifest version and its tag to point to the selected commit. Publish before advancing `main`.
+- Confirm `npm view @ajfisher/genie@latest version`, provenance and a clean install. The executable is `genie-agent`. The scoped invocation is `npx @ajfisher/genie`. Never reuse a published version.
+
+The publish job uses a GitHub-hosted runner, Node.js 24, OIDC, public access and disabled package-manager caching. Keep the repository URL aligned with `ajfisher/genie`. Do not add npm token secrets. If trust fails, check the workflow filename, allowed action, expiry and repository identity before retrying.

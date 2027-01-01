@@ -1,15 +1,30 @@
 {
-  "name": "genie-agent",
-  "version": "0.1.0-dev.0",
-  "private": true,
+  "name": "@ajfisher/genie",
+  "version": "0.1.0-rc.0",
   "description": "Collect in-app feedback on a local preview and work through a project-scoped queue with a coding agent.",
-  "license": "UNLICENSED",
+  "keywords": [
+    "genie",
+    "feedback",
+    "coding-agents",
+    "codex",
+    "playtesting",
+    "local-preview",
+    "cli"
+  ],
+  "homepage": "https://github.com/ajfisher/genie#readme",
+  "bugs": {
+    "url": "https://github.com/ajfisher/genie/issues"
+  },
+  "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ajfisher/genie.git"
+    "url": "https://github.com/ajfisher/genie.git"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "bin": {
-    "genie-agent": "skills/genie/scripts/genie.cjs"
+    "genie-agent": "tools/npm-cli.cjs"
   },
   "os": [
     "darwin",
@@ -19,6 +34,10 @@
     "node": ">=22"
   },
   "files": [
+    "LICENSE",
+    "README.md",
+    "tools/npm-cli.cjs",
+    "tools/install-skill.cjs",
     "skills/genie/SKILL.md",
     "skills/genie/agents/openai.yaml",
     "skills/genie/scripts/genie.cjs",
@@ -28,7 +47,9 @@
     "skills/genie/scripts/runtime/overlay.js",
     "examples/lamp/index.html",
     "examples/lamp/genie.svg",
-    "examples/lamp.adapter.js"
+    "examples/lamp.adapter.js",
+    "docs/CONTRACT.md",
+    "docs/WORKFLOW.md"
   ],
   "scripts": {
     "demo": "node skills/genie/scripts/genie.cjs --project lamp preview --build examples/lamp --adapter examples/lamp.adapter.js --port 0",

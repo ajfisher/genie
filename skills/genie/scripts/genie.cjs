@@ -51,8 +51,9 @@ function watch(log) {
   onStop(() => clearInterval(timer));
 }
 
-async function main() {
+async function main(args) {
   const { values, positionals } = parseArgs({
+    args,
     allowPositionals: true,
     options: {
       root: { type: 'string' },
@@ -102,4 +103,5 @@ async function main() {
   }
 }
 
-main().catch(report);
+module.exports = { main, help, report };
+if (require.main === module) main(process.argv.slice(2)).catch(report);

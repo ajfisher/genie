@@ -11,42 +11,62 @@ const { createInterface } = require('node:readline');
 
 const expected = [
   'package.json', 'README.md', 'examples/lamp/index.html', 'examples/lamp/genie.svg',
-  'examples/lamp.adapter.js',
+  'examples/lamp.adapter.js', 'LICENSE', 'docs/CONTRACT.md', 'docs/WORKFLOW.md',
+  'tools/npm-cli.cjs', 'tools/install-skill.cjs',
   'skills/genie/SKILL.md', 'skills/genie/agents/openai.yaml', 'skills/genie/scripts/genie.cjs',
   ...['notes.cjs', 'server.cjs', 'live.cjs', 'overlay.js'].map(n => 'skills/genie/scripts/runtime/' + n),
 ].sort();
 
 function npm(cwd, ...args) {
-  return execFileSync('npm', [...args, '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], {
+  return execFileSync('npm', ['--offline', '--ignore-scripts', '--no-audit', '--no-fund', ...args], {
     encoding: 'utf8', cwd, timeout: 10000,
   });
 }
 
 async function exercise(tmp) {
   const [packed] = JSON.parse(npm(path.resolve(__dirname, '..'), 'pack', '--json', '--pack-destination', tmp));
+  assert.equal(packed.name, '@ajfisher/genie');
+  assert.equal(packed.version, require('../package.json').version);
+  assert.equal(packed.filename, 'ajfisher-genie-' + packed.version + '.tgz');
   assert.deepEqual(packed.files.map(file => file.path).sort(), expected);
   const cwd = path.join(tmp, 'consumer app');
   fs.mkdirSync(cwd);
   fs.writeFileSync(path.join(cwd, 'package.json'), '{"private":true}');
-  npm(cwd, 'install', '--no-save', path.join(tmp, packed.filename));
+  npm(cwd, 'install', '--save-dev', path.join(tmp, packed.filename));
+  assert.equal(npm(cwd, 'exec', '--', packed.name, '--version').trim(), packed.version);
+  console.log('Installed', packed.id, 'and verified scoped npm exec outside the checkout.');
   const installed = path.join(cwd, 'node_modules', packed.name);
   const command = path.join(cwd, 'node_modules/.bin/genie-agent');
   const bin = path.join(tmp, 'only-node');
   fs.mkdirSync(bin);
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
-  const options = { cwd, env: { PATH: bin } };
-  const args = ['--project', 'lamp'];
-  const cli = (...rest) => execFileSync(command, [...args, ...rest], {
-    ...options, timeout: 4000, encoding: 'utf8',
+  const home = path.join(tmp, 'temporary Codex home');
+  const options = { cwd, env: { PATH: bin, HOME: tmp, CODEX_HOME: home } };
+  const run = (...args) => execFileSync(command, args, {
+    ...options, timeout: 4000, encoding: 'utf8', stdio: 'pipe',
   });
+  assert.match(run('--help'), /init-demo/);
+  assert.equal(fs.existsSync(home), false);
+  run('install-skill');
+  const skill = path.join(home, 'skills/genie/scripts/genie.cjs');
+  assert.deepEqual(JSON.parse(execFileSync(process.execPath,
+    [skill, '--project', 'lamp', 'queue'], options)), []);
+  assert.throws(() => run('install-skill'), /Already exists/);
+  const args = ['--project', 'lamp'];
+  const cli = (...rest) => run(...args, ...rest);
   assert.deepEqual(JSON.parse(cli('queue')), []);
   assert.equal(fs.existsSync(path.join(cwd, '.local')), false);
 
-  const build = path.join(cwd, 'public');
+  assert.throws(() => run('init-demo', '--bad-flag'), /no additional arguments/);
+  assert.throws(() => run('demo'), /init-demo/);
+  run('init-demo');
+  const build = path.join(cwd, 'genie-demo/public');
   const index = path.join(build, 'index.html');
-  const original = fs.readFileSync(path.join(installed, 'examples/lamp/index.html'));
-  fs.cpSync(path.join(installed, 'examples/lamp'), build, { recursive: true });
-  const child = spawn(command, [...args, 'preview', '--build', 'public', '--port', '0'],
+  assert.deepEqual(fs.readFileSync(index), fs.readFileSync(path.join(installed, 'examples/lamp/index.html')));
+  fs.appendFileSync(index, '\n<!-- A change in the consumer app -->');
+  const original = fs.readFileSync(index);
+  assert.throws(() => run('init-demo'), /already exists/);
+  const child = spawn(command, ['demo'],
     { ...options, stdio: ['ignore', 'pipe', 'inherit'] });
   const closed = once(child, 'close');
   const lines = createInterface({ input: child.stdout });
@@ -63,6 +83,9 @@ async function exercise(tmp) {
     const redirect = await get('/lamp?mode=test', { redirect: 'manual' });
     assert.equal(redirect.headers.get('location'), '/lamp/?mode=test');
     assert.match(await (await get('/lamp/')).text(), /\/_feedback\/overlay\.js/);
+    assert.match(await (await get('/lamp/')).text(), /A change in the consumer app/);
+    assert.equal((await get('/_feedback/adapter.js')).status, 200);
+    assert.equal((await get('lamp.adapter.js')).status, 404);
     const mark = await get('genie.svg');
     assert.equal(mark.status, 200);
     assert.equal(mark.headers.get('content-type'), 'image/svg+xml');
@@ -74,6 +97,8 @@ async function exercise(tmp) {
     });
     assert.equal(response.status, 204);
     assert.equal(JSON.parse(cli('queue'))[0].id, id);
+    execFileSync(process.execPath, [skill, ...args, 'status', id, 'working', 'Verifying.'], options);
+    assert.equal(JSON.parse(cli('queue'))[0].status, 'working');
     cli('status', id, 'done', 'Verified offline.');
     assert.equal(JSON.parse(cli('queue', '--all'))[0].status, 'done');
     assert.ok(fs.existsSync(path.join(cwd, '.local/feedback/lamp.jsonl')));
@@ -90,6 +115,13 @@ async function exercise(tmp) {
     }
   }
   assert.deepEqual(exit, [0, null]);
+  if (process.argv.includes('--save')) {
+    const folder = path.resolve(__dirname, '../.local/packages');
+    fs.mkdirSync(folder, { recursive: true });
+    const target = path.join(folder, packed.filename);
+    fs.copyFileSync(path.join(tmp, packed.filename), target);
+    console.log('Saved tested tarball', path.relative(process.cwd(), target), packed.integrity);
+  }
   console.log('Checked', expected.length, 'files, offline install and Node-only preview, queue, status and shutdown.');
 }
 

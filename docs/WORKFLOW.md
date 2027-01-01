@@ -2,7 +2,7 @@
 
 ## Choose the right checkout first
 
-A queue belongs to one directory and one slug. Your agent can run from a different directory or an installed skill, provided it passes the same `--root` and `--project` as the preview. For this example, start at the root of the Genie source checkout with Node.js 22+ on macOS or Linux.
+A queue belongs to one directory and one slug. Your agent can run from a different directory or an installed skill, provided it passes the same `--root` and `--project` as the preview. For an npm installation, use `npx @ajfisher/genie init-demo` once, start `npx @ajfisher/genie demo` and substitute `npx @ajfisher/genie --project lamp` for `genie_lamp` below. For a source checkout, start at the root of Genie with Node.js 22+ on macOS or Linux.
 
 ```sh
 cli="$PWD/skills/genie/scripts/genie.cjs"
@@ -24,7 +24,7 @@ genie_lamp preview --build examples/lamp --adapter examples/lamp.adapter.js --po
 
 ## See what the agent sees
 
-In the second terminal run the first four lines of the setup block again, stopping before the preview command. To exercise the UI manually, use the following commands on a disposable demo note. Substitute the ID printed by the first command.
+For the source checkout, in the second terminal run the first four lines of the setup block again, stopping before the preview command. To exercise the UI manually, use the following commands on a disposable demo note. Substitute the ID printed by the first command.
 
 ```sh
 genie_lamp queue
