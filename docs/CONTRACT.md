@@ -2,12 +2,10 @@
 
 ## Static preview
 
-The preview works on macOS and Linux with Node.js 22+. In the source checkout, set the target and invoke the CLI.
+The preview works on macOS and Linux with Node.js 22+. After [installing Genie](../README.md#try-the-lamp-demo), run the CLI from your app's checkout. To target a different checkout, pass its path with `--root`.
 
 ```sh
-app="$HOME/dev/sketchbook"
-cli="$PWD/skills/genie/scripts/genie.cjs"
-node "$cli" --root "$app" --project sketchbook preview --build dist --port 0
+npx @ajfisher/genie --project sketchbook preview --build dist --port 0
 ```
 
 - Use a slug matching `[a-z0-9]+(?:-[a-z0-9]+)*`. The default build is `dist/<slug>` and the default port is 8765. Port 0 requests a free port. The server prints its URL to stdout.
@@ -62,7 +60,7 @@ Each line is an append-only event with a UTC timestamp. The following example is
 
 A note or follow-up may include a `shot` basename. Read `shots` on a replayed entry for the list. The `dictated` flag records use of the speech feature. No audio is recorded by Genie. The pending array includes unanswered and working notes. The `--all` view includes the current state of each ID, while the JSONL retains its full event history.
 
-The Node.js CLI reads the original JSONL and attachments in place. Stop the Python preview, watchers and processors before switching a queue to Node.js. The two implementations use different locks and must never run against the same log at the same time.
+When migrating an existing queue, stop its preview, watchers and processors first. Genie reads the existing JSONL and attachments in place. The earlier Python tools use a different lock and must never run against the same log at the same time as the Node.js CLI.
 
 Genie creates a temporary `.local/feedback/<slug>.jsonl.lock` directory to serialise access. A writer holds the lock across status checks and the append. Readers of an existing log acquire the same lock. Use one agent processor per queue because the lock is released between commands, including while an agent investigates or tests a fix.
 

@@ -1,18 +1,10 @@
 # A feedback session
 
-## Choose the right checkout first
+## Start the lamp preview
 
-A queue belongs to one directory and one slug. Your agent can run from a different directory or an installed skill, provided it passes the same `--root` and `--project` as the preview. For an npm installation, use `npx @ajfisher/genie init-demo` once, start `npx @ajfisher/genie demo` and substitute `npx @ajfisher/genie --project lamp` for `genie_lamp` below. For a source checkout, start at the root of Genie with Node.js 22+ on macOS or Linux.
+A queue belongs to one checkout and one project slug. The [lamp demo](../README.md#try-the-lamp-demo) uses the current directory and the slug `lamp`. Once you've created the demo, restart it with `npx @ajfisher/genie demo`. In a Genie source checkout, use `npm run demo` instead.
 
-```sh
-cli="$PWD/skills/genie/scripts/genie.cjs"
-app="$PWD"
-slug=lamp
-genie_lamp() { node "$cli" --root "$app" --project "$slug" "$@"; }
-genie_lamp preview --build examples/lamp --adapter examples/lamp.adapter.js --port 0
-```
-
-`npm run demo` and `make demo` start this same preview. For a plain preview, omit `--adapter examples/lamp.adapter.js`. The lamp page has no dependency on Genie. The optional script adds a lit/unlit field and can draw just the icon for an attachment. Use Ctrl+C to end a preview before reusing its port.
+Your agent can run elsewhere if it uses `--root` to point to the same checkout and `--project` to select the same slug. Stop the preview with Ctrl+C before reusing its port.
 
 ## Leave a useful note
 
@@ -24,26 +16,31 @@ genie_lamp preview --build examples/lamp --adapter examples/lamp.adapter.js --po
 
 ## See what the agent sees
 
-For the source checkout, in the second terminal run the first four lines of the setup block again, stopping before the preview command. To exercise the UI manually, use the following commands on a disposable demo note. Substitute the ID printed by the first command.
+Open a second terminal in the same project. The examples use the npm installation. From a Genie source checkout, replace `npx @ajfisher/genie` with `node skills/genie/scripts/genie.cjs`.
 
 ```sh
-genie_lamp queue
-id=0123456789ab
-genie_lamp status "$id" working "Checking whether a refresh resets the light."
-genie_lamp status "$id" required "Should closing the tab reset the light?"
+npx @ajfisher/genie --project lamp queue
 ```
 
-The question appears as **Feedback required**. Answer in the agent chat. For real work, the agent should apply the answer, reproduce in a separate session, test the fix and rebuild the preview before claiming completion. To close just the demonstration after seeing both transitions, run
+To try status changes yourself, pick a disposable note and replace the example ID with its 12-character ID. Watch the card in **Queue** after each command. Changes usually appear within three seconds.
 
 ```sh
-genie_lamp status "$id" done "Demo only. Confirmed the queue displayed progress and the question."
-genie_lamp queue --all
-genie_lamp queue
+id=0123456789ab
+npx @ajfisher/genie --project lamp status "$id" working "Checking whether a refresh resets the light."
+npx @ajfisher/genie --project lamp status "$id" required "Should closing the tab reset the light?"
+```
+
+The question appears as **Feedback required**. During a real pass, answer in the agent chat. The agent should apply the answer, reproduce in a separate session, test the fix and rebuild the preview before claiming completion. For this demo, mark the note done and compare the two queue views.
+
+```sh
+npx @ajfisher/genie --project lamp status "$id" done "Demo only. Confirmed the queue displayed progress and the question."
+npx @ajfisher/genie --project lamp queue --all
+npx @ajfisher/genie --project lamp queue
 ```
 
 The first query should include the ID, status and message. The second should omit that ID. Archive the completed note, find it with **Archived**, choose **Restore to Done**, then switch to the **Done** filter. Choose **Reopen**, save more detail and switch to **Open notes**. The original ID, text and earlier images survive. Check that the follow-up now appears in the pending query.
 
-### How a full pass ends
+## Working with an agent
 
 The [skill](../skills/genie/SKILL.md) is the operating procedure. A whole-queue request means reading again after each item, picking up new and reopened notes, and making one last check before stopping. A specific subset stays scoped to that request. An open question should not block independent work. Recheck the current queue and any evidence of previous work before resuming an interrupted pass. A status message shows progress. It does not reserve a note for a processor.
 
@@ -63,9 +60,9 @@ The [skill](../skills/genie/SKILL.md) is the operating procedure. A whole-queue 
 | Manual | The user asks the coding agent to inspect or process the queue. | That request |
 | Optional host scheduler | Starts a separate authorised agent run at the agreed cadence. | The host trigger |
 
-Hearthvale used an hourly wake-up while testing. That schedule was later disabled. Genie installs no scheduler. A future host job needs an explicit target path, slug, cadence and a way to prevent overlap with manual work. Point it at the checkout containing the live queue, including when the host normally creates fresh worktrees.
+Genie installs no scheduler. If you schedule a pass through your agent host, specify the checkout containing the live queue, the slug and the cadence. Prevent overlap with manual runs. A fresh worktree has a separate queue.
 
-Example body for a separately authorised job, after substituting the checkout and slug
+For a scheduled pass, substitute your checkout and slug in this prompt.
 
 > Use $genie for PROJECT in CHECKOUT. If another pass is active, skip this run. If there is no actionable work, finish quietly. Work in priority order, one note at a time. Show progress, verify fixes and confirm each status before moving on. Re-read for new and reopened notes. Leave questions visible and stop when only blockers remain. Follow repository review rules. Keep local notes and attachments private.
 

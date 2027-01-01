@@ -5,15 +5,13 @@
   <img src="examples/lamp/genie.svg#readme" alt="" width="166" align="right">
 </picture>
 
-An agent workflow and skill for giving feedback while you use a web app.
+Leave feedback for your coding agent while you use a web app. Press **N** to start a note, then open **Queue** to follow progress, see questions or reopen a fix.
 
-Light a lamp, spot something awkward, press **N** and leave a note. Keep using the app while your coding agent works. Open **Queue** to see what is in progress, answer a question in chat or reopen a fix with a follow-up.
+Genie adds a feedback panel to a **local preview** without changing your static build. Notes and optional images stay in your checkout. You decide when the agent starts work.
 
-Genie adds a small feedback panel to a **local preview**. Your static build stays byte-for-byte unchanged. Each checkout keeps its own notes and optional images. You decide when the agent takes a pass.
+## Try the lamp demo
 
-## Try it in a clean repo
-
-Use Node.js 22+ on macOS or Linux. The CLI has no runtime dependencies. From a fresh npm project, install Genie as a development tool. For a prerelease, specify its version in the install line. The [release guide](https://github.com/ajfisher/genie/blob/main/docs/DISTRIBUTION.md) also covers testing a local tarball before publication.
+Install [`@ajfisher/genie`](https://www.npmjs.com/package/@ajfisher/genie) in an npm project on macOS or Linux. The CLI needs Node.js 22+ and has no runtime dependencies.
 
 ```sh
 npm install --save-dev @ajfisher/genie
@@ -21,30 +19,27 @@ npx @ajfisher/genie init-demo
 npx @ajfisher/genie demo
 ```
 
-`init-demo` creates an editable `genie-demo/public/` and a separate `genie-demo/lamp.adapter.js`. It refuses to overwrite an existing directory. Run `demo` again to restart the preview on a free port.
+`init-demo` creates an editable `genie-demo/public/` and a separate `genie-demo/lamp.adapter.js`. It refuses to overwrite an existing directory. To restart the preview, run just the last command.
 
-Open the printed loopback URL. Click **Light the lamp**, press **N** and try “Remember whether the lamp was lit when I refresh.” Choose **Take screenshot** if you like, review the image, then **Save note**. Open **Queue**.
+Open the local URL printed in the terminal. Click **Light the lamp**, press **N** and try “Remember whether the lamp was lit when I refresh.” To attach an image of the lamp, choose **Take screenshot** and review it. Select **Save note**, then open **Queue**.
 
-In a second terminal in the same checkout, read the queue. Replace the example ID with your note's 12-character ID to see the status change in the browser.
+In a second terminal in the same project, read the queue your agent will see.
 
 ```sh
 npx @ajfisher/genie --project lamp queue
-npx @ajfisher/genie --project lamp status 0123456789ab working "Checking refresh behaviour."
 ```
 
-The card should change within about three seconds. Try [the rest of the loop](docs/WORKFLOW.md), including **Feedback required**, **Done**, **Archive** and **Reopen**. Ctrl+C stops the preview. Use `npx @ajfisher/genie --project lamp watch` to print changes until stopped.
-
-If you cloned Genie itself, `npm run demo` and `npm run queue` use the original lamp in `examples/lamp/`. Use `make demo PORT=8765` for a stable browser origin.
+Use `watch` in place of `queue` to print changes as they happen. Press Ctrl+C to stop either the watcher or the preview. You can also [try status updates, archiving and reopening a note](docs/WORKFLOW.md#see-what-the-agent-sees) without an agent.
 
 ## Give an agent the queue
 
-Point Codex at [the skill](skills/genie/SKILL.md) for a trial. For a persistent copy, run `npx @ajfisher/genie install-skill` from your npm project or `make install-skill` from the source checkout. It copies the skill and runtime into `$CODEX_HOME/skills/genie` (default `~/.codex/skills/genie`) and refuses to overwrite an existing installation. Open a fresh session in the target project.
+For a trial, point your agent at [the skill](skills/genie/SKILL.md) in `node_modules/@ajfisher/genie/skills/genie/SKILL.md`. To install it for Codex, run `npx @ajfisher/genie install-skill`. This copies the skill and runtime into `$CODEX_HOME/skills/genie` (default `~/.codex/skills/genie`) and refuses to overwrite an existing installation. Open a fresh Codex session in the project and try one of these prompts.
 
 > Use $genie to inspect the lamp queue in this checkout. Tell me what’s open and leave the notes unchanged.
 
 > Use $genie to work through all actionable lamp notes here. Post progress in the queue. Verify each fix, pick up follow-ups and leave completed notes for me to archive.
 
-Capturing a note, polling the browser and running the watcher do not start an agent. Scheduling is optional and separate. Only run one processor per queue. When upgrading an existing queue, [stop the old preview and processors first](docs/CONTRACT.md#queue-storage).
+Saving a note or watching the queue never starts an agent. Run one agent at a time per queue. The [feedback workflow](docs/WORKFLOW.md) covers scheduling and troubleshooting.
 
 ## Try your own static build
 
@@ -56,18 +51,14 @@ npx @ajfisher/genie --project sketchbook preview --build dist --port 0
 npx @ajfisher/genie --project sketchbook queue
 ```
 
-Only serve a dedicated public directory. Keep `.local/feedback/` ignored and private. The default context is time and viewport. The [lamp adapter](examples/lamp.adapter.js) shows how to opt into app labels and a scene image without importing Genie into the app. Local speech support depends on the browser. Typing always works.
+Only serve a dedicated public directory. Keep `.local/feedback/` ignored and private. By default, Genie records the time and viewport alongside your note. The [integration contract](docs/CONTRACT.md) and [lamp adapter](examples/lamp.adapter.js) show how to add app labels and a scene image without importing Genie into the app. Local dictation depends on the browser. Typing always works.
 
 ## Develop Genie from source
 
-| If you want to… | Start here |
-| --- | --- |
-| Take over from Hearthvale | [Project handoff, source history and priorities](https://github.com/ajfisher/genie/blob/main/docs/GENIE_HANDOFF.md) |
-| Run a session or diagnose missing updates | [Tester and agent workflow](docs/WORKFLOW.md) |
-| Connect another app or read the event log | [Adapter, storage and HTTP contract](docs/CONTRACT.md) |
-| Test the local npm package or plan distribution | [Release process](https://github.com/ajfisher/genie/blob/main/docs/DISTRIBUTION.md) |
-| Change the skill or run the checks | [Repository guide](https://github.com/ajfisher/genie/blob/main/AGENTS.md) |
+From a Genie checkout, `npm run demo` and `npm run queue` use the lamp in `examples/lamp/`. Use `make demo PORT=8765` for a stable browser origin. To install the skill from source, run `make install-skill`.
 
 `npm test` (`make test`) runs the Node.js tests. `npm run check` (`make check`) adds syntax checks and an offline npm package install. For browser acceptance, install Chrome, run `npm ci --ignore-scripts`, then `npm run test:browser` (`make browser`). Tests use temporary projects and simulated speech.
 
-[MIT licence](LICENSE) · [Report an issue](https://github.com/ajfisher/genie/issues)
+See the [repository guide](https://github.com/ajfisher/genie/blob/main/AGENTS.md) for development checks and the [release guide](https://github.com/ajfisher/genie/blob/main/docs/DISTRIBUTION.md) for testing a local package and publishing it.
+
+[Changelog](https://github.com/ajfisher/genie/blob/main/CHANGELOG.md) · [Report an issue](https://github.com/ajfisher/genie/issues) · [MIT licence](LICENSE)
