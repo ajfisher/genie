@@ -1,6 +1,6 @@
 {
   "name": "@ajfisher/genie",
-  "version": "0.1.0-rc.0",
+  "version": "0.1.0",
   "description": "Collect in-app feedback on a local preview and work through a project-scoped queue with a coding agent.",
   "keywords": [
     "genie",
