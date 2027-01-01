@@ -146,7 +146,7 @@ async function exercise(page, url) {
   ]) {
     genie('status', note.id, state, message);
     await find('article[data-state=' + state + ']').filter({ hasText: message }).waitFor();
-    if (state === 'required') await find('#queue.alert').waitFor();
+    if (state === 'required') await find('#attention.alert').waitFor();
     console.log('Observed the CLI status in the browser:', state);
   }
   assert.deepEqual(queue().map((row) => row.id), [spoken.id]);
@@ -191,6 +191,132 @@ async function exercise(page, url) {
   }
 }
 
+async function decisions(page, url) {
+  const overlay = page.locator('aside:has(#launch)');
+  const find = selector => overlay.locator(selector);
+  const click = selector => find(selector).click();
+  const action = name => overlay.getByRole('button', { name, exact: true }).click();
+  const input = find('textarea');
+  const items = find('#items');
+  const cards = find('#items article');
+  const [routine, note] = queue();
+  const show = () => JSON.parse(genie('show', note.id));
+  const ask = (...args) => genie('status', note.id, 'required', ...args);
+  const done = () => genie('status', note.id, 'done', 'Verified the light.', '--try', 'Try the glow.');
+  const log = path.join(root, '.local/feedback/lamp.jsonl');
+  const photos = path.join(root, '.local/feedback/lamp');
+  const originalPhotos = fs.readdirSync(photos);
+  genie('status', routine.id, 'done', 'Routine check.');
+  ask('Reset on close?');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url);
+  await click('#attention');
+  await action('Reply');
+  assert.ok(await find('#snapshot').isHidden());
+  await input.fill('Please remember it');
+  await input.press('Escape');
+  ask('Reset after closing?', '--choice', 'Reset', '--choice', 'Remember',
+    '--recommend', 'Reset for a fresh start.');
+  await click('#launch');
+  assert.equal(await input.inputValue(), 'Please remember it');
+  await click('#save');
+  await find('#status[data-error]').filter({ hasText: 'changed' }).waitFor();
+  assert.equal(await input.inputValue(), 'Please remember it');
+  assert.equal(show().status, 'required');
+  await input.fill('');
+  await input.press('Escape');
+  console.log('Preserved a mobile draft when its question changed.');
+
+  await click('#attention');
+  await items.filter({ hasText: 'Reset after closing?' }).waitFor();
+  assert.equal(await cards.count(), 1);
+  assert.ok(await find('.report p').isHidden());
+  await click('.report summary');
+  assert.ok(await find('.report p').isVisible());
+  await action('Reply');
+  assert.match(await find('#question').innerText(), /fresh start/);
+  await action('Remember');
+  assert.equal(await input.inputValue(), 'Remember');
+  await input.fill('Remember for one day.');
+  assert.ok(await find('#question button').first().isDisabled());
+  // The server gets the answer but the first response never reaches the browser.
+  await page.route('**/_feedback/replies', async route => {
+    const response = await route.fetch();
+    assert.equal(response.status(), 204);
+    await route.abort();
+  }, { times: 1 });
+  await click('#save');
+  await find('#status[data-error]').waitFor();
+  assert.equal(show().status, 'queued');
+  await input.press('Control+Enter');
+  await items.filter({ hasText: 'All caught up.' }).waitFor();
+  assert.equal(show().latestDecision.answer, 'Remember for one day.');
+  assert.equal(JSON.parse(genie('history', note.id, '--decisions')).length, 1);
+  assert.deepEqual(show().context, note.context);
+  assert.deepEqual(show().shots, note.shots);
+  await click('#queue');
+  assert.equal(await find('#filter').inputValue(), 'open');
+  await find('summary').filter({ hasText: 'Past decisions' }).click();
+  await items.filter({ hasText: 'Reply · Remember for one day.' }).waitFor();
+  console.log('Recovered a lost answer response and read one decision in the original filter.');
+
+  done();
+  await click('#attention');
+  await items.filter({ hasText: 'Try the glow.' }).waitFor();
+  assert.equal(await cards.count(), 1);
+  const unchanged = fs.readFileSync(log);
+  await action('Compare');
+  const image = find('#evidence img');
+  await image.waitFor();
+  await image.evaluate(img => img.decode());
+  const saved = await image.getAttribute('src');
+  await click('#now');
+  await find('#now[aria-pressed=true]').waitFor();
+  await image.evaluate(img => img.decode());
+  assert.match(await image.getAttribute('src'), /^data:image[/]jpeg/);
+  await click('#before');
+  assert.equal(await image.getAttribute('src'), saved);
+  await click('#viewApp');
+  assert.ok(await image.isHidden());
+  await page.locator('main button').click();
+  await click('#viewApp');
+  await click('#retake');
+  await find('#now[aria-pressed=true]').waitFor();
+  await click('#back');
+  assert.equal(await image.getAttribute('src'), null);
+  assert.deepEqual(fs.readFileSync(log), unchanged);
+  assert.deepEqual(fs.readdirSync(photos), originalPhotos);
+  console.log('Compared saved and temporary scenes without a queue write.');
+
+  await action('Looks good');
+  await items.filter({ hasText: 'All caught up.' }).waitFor();
+  assert.equal(show().status, 'archived');
+  await find('#filter').selectOption('archived');
+  await cards.filter({ hasText: 'Verified the light.' }).waitFor();
+  await action('Restore to Done');
+  await find('#attention').waitFor();
+  await page.route('**/_feedback/adapter.js', route => route.fulfill({
+    contentType: 'text/javascript', body: 'window.geniePreview = {version:1};',
+  }), { times: 1 });
+  await page.reload();
+  await click('#attention');
+  await action('Compare');
+  await image.waitFor();
+  assert.ok(await find('#now').isHidden());
+  await click('#viewApp');
+  await click('#back');
+  await action('Needs work…');
+  await input.fill('Reduce the glow.');
+  assert.ok(await find('#snapshot').isHidden());
+  await click('#save');
+  await find('form').waitFor({ state: 'hidden' });
+  assert.equal(show().status, 'queued');
+  assert.equal(show().try, undefined);
+  assert.equal(show().latestDecision.answer, 'Remember for one day.');
+  assert.match(show().text, /Reduce the glow/);
+  console.log('Accepted, restored and reopened a reviewed change without a capture hook.');
+}
+
 async function run() {
   // Hosted runners can spend most of a short launch budget starting system Chrome.
   const shell = process.env.GENIE_BROWSER === 'shell';
@@ -220,7 +346,9 @@ async function run() {
       root, project: 'lamp', build: 'public', adapter: 'adapter.js', port: 0,
     });
     try {
-      await exercise(page, 'http://' + server.authority + '/lamp/');
+      const url = 'http://' + server.authority + '/lamp/';
+      await exercise(page, url);
+      await decisions(page, url);
     } finally {
       await new Promise(resolve => {
         server.close(resolve);

@@ -7,7 +7,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { pipeline } = require('node:stream/promises');
 const { inject } = require('./live.cjs');
-const { append, checkPath, logPath, queue } = require('./notes.cjs');
+const { append, checkPath, logPath, events, history, replay } = require('./notes.cjs');
 
 const OVERLAY = path.join(__dirname, 'overlay.js');
 const READ = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW;
@@ -59,10 +59,21 @@ function record(value) {
 
 function event(route, data, project) {
   if (!record(data) || !validId(data.id)) throw new HttpError(400);
-  const { id, archived, target, after, text, context, reopen } = data;
+  const { id, archived, target, after, text, context, reopen, expected } = data;
+  if (expected !== undefined && (!Number.isSafeInteger(expected) || expected < 1)) {
+    throw new HttpError(400);
+  }
+  if (route === '/_feedback/replies') {
+    const { submission, question } = data;
+    if (!validId(submission) || !Number.isSafeInteger(question) || question < 1 ||
+        !validString(text, 4000) || !text.trim() || Object.hasOwn(data, 'image')) {
+      throw new HttpError(400);
+    }
+    return { type: 'reply', id, submission, question, text: text.trim() };
+  }
   if (route === '/_feedback/archive') {
     if (typeof archived !== 'boolean') throw new HttpError(400);
-    return { type: archived ? 'archive' : 'restore', id };
+    return { type: archived ? 'archive' : 'restore', id, expected };
   }
   if (route === '/_feedback/move') {
     if (!validId(target) || typeof after !== 'boolean') throw new HttpError(400);
@@ -75,7 +86,7 @@ function event(route, data, project) {
   const row = { type: 'note', id, project, text: text.trim(), context, dictated: data.dictated === true };
   if (Object.hasOwn(data, 'reopen')) {
     if (!validId(reopen)) throw new HttpError(400);
-    return { ...row, type: 'followup', id: reopen, submission: id };
+    return { ...row, type: 'followup', id: reopen, submission: id, expected };
   }
   return row;
 }
@@ -88,7 +99,7 @@ function header(req, name) {
 async function post(server, req, res) {
   if (header(req, 'origin') !== 'http://' + server.authority) throw new HttpError(403);
   const writing = req.url === '/_feedback/notes';
-  if (!writing && req.url !== '/_feedback/move' && req.url !== '/_feedback/archive') {
+  if (!writing && !['/_feedback/move', '/_feedback/archive', '/_feedback/replies'].includes(req.url)) {
     throw new HttpError(404);
   }
   const type = header(req, 'content-type')?.split(';', 1)[0].trim().toLowerCase();
@@ -118,6 +129,7 @@ async function post(server, req, res) {
     append(server.log, row, image);
   } catch (error) {
     if (error.code === 'GENIE_INVALID') throw new HttpError(400);
+    if (error.code === 'GENIE_STALE') throw new HttpError(409);
     throw error;
   }
   res.writeHead(204).end();
@@ -190,7 +202,8 @@ function get(server, req, res) {
   }
   if (route === '/_feedback/adapter.js' && server.adapter) return send(res, server.adapter, SCRIPT);
   const shot = /^\/_feedback\/shots\/([a-f0-9]{12}\.jpg)$/.exec(route);
-  if (shot || route === '/_feedback/queue') {
+  const decisions = /^\/_feedback\/decisions\/([a-f0-9]{12})$/.exec(route);
+  if (shot || decisions || route === '/_feedback/queue') {
     if (header(req, 'x-playtest') !== project) throw new HttpError(403);
     if (shot) {
       try {
@@ -201,8 +214,18 @@ function get(server, req, res) {
       }
       return asset(req, res, path.join(path.dirname(log), project, shot[1]));
     }
-    const rows = Array.from(queue(log).values(), ({ id, text, status, updated, message, shots = [] }) =>
-      ({ id, text, status, updated, message, shots }));
+    const logRows = events(log);
+    if (decisions) {
+      if (!logRows.some(row => row.type === 'note' && row.id === decisions[1])) throw new HttpError(404);
+      const result = history(logRows, decisions[1], true);
+      return send(res, Buffer.from(JSON.stringify(result)), 'application/json');
+    }
+    const items = replay(logRows, { revisions: true });
+    const rows = Array.from(items.values(), item => {
+      const { id, text, status, updated, message, shots = [], revision, choices, recommend } = item;
+      return { id, text, status, updated, message, shots, revision, choices, recommend,
+        try: item.try, hasDecisions: !!item.latestDecision };
+    });
     const build = page(server);
     if (build) res.setHeader('X-Preview-Version', build.version);
     return send(res, Buffer.from(JSON.stringify(rows)), 'application/json');

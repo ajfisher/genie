@@ -85,6 +85,88 @@ test('queue is read-only in an empty checkout', t => {
   assert.equal(fs.existsSync(path.join(target, '.local')), false);
 });
 
+test('compact reads and status options work across fresh agent sessions', t => {
+  const { target, run } = fixture(t);
+  const read = (...args) => JSON.parse(run(args));
+  const log = logPath('lamp', target);
+  assert.deepEqual(read('queue', '--summary'), { cursor: 0, items: [] });
+  assert.deepEqual(read('changes', '0'), { cursor: 0, events: [] });
+  assert.equal(fs.existsSync(path.join(target, '.local')), false);
+  const other = '123456789abc';
+  const text = 'A'.repeat(95) + '💡';
+  append(log, { type: 'note', id, text: text + 'long', context: { level: '3' } });
+  append(log, { type: 'note', id: other, text: 'Two' });
+  const { cursor, items } = read('queue', '--summary', '--limit', '1');
+  assert.equal(cursor, 2);
+  assert.deepEqual(items, [{ id, status: 'queued', priority: 1, excerpt: text, shots: 0 }]);
+  run(['status', id, 'required', 'Remember?', '--choice', 'Keep', '--choice', 'Reset',
+    '--recommend', 'Keep for this tab', '--if-revision', '1']);
+  const ask = read('show', id);
+  assert.equal(ask.revision, 3);
+  assert.deepEqual(ask.choices, ['Keep', 'Reset']);
+  assert.equal(ask.recommend, 'Keep for this tab');
+  assert.equal(read('queue', '--status', 'required')[0].id, id);
+  assert.equal(read('queue', '--status', 'queued')[0].priority, 2);
+  append(log, { type: 'reply', id, submission: 'aaaaaaaaaaaa', question: ask.revision, text: 'Keep' });
+  assert.equal(read('show', id).latestDecision.answer, 'Keep');
+  run(['status', id, 'working', 'Old', '--if-revision', '3'], { ok: false });
+  run(['status', id, 'done', 'Verified', '--try', 'Reload this tab.']);
+  assert.deepEqual(read('changes', String(cursor)), { cursor: 5, events: [
+    { id, type: 'required' }, { id, type: 'reply' }, { id, type: 'done' },
+  ] });
+  append(log, { type: 'archive', id });
+  const before = fs.readFileSync(log);
+  assert.equal(read('show', id).try, 'Reload this tab.');
+  assert.equal(read('queue', '--status', 'archived')[0].id, id);
+  assert.equal(read('history', id, '--decisions')[0].question, 'Remember?');
+  assert.deepEqual(read('history', id).map(r => r.type), ['note', 'required', 'reply', 'done', 'archive']);
+  assert.deepEqual(read('queue', '--summary').items.map(i => i.id), [other]);
+  run(['show', id], { project: 'different', ok: false });
+  for (const args of [
+    ['queue', '--status', 'bogus'], ['queue', '--limit', '0'], ['queue', '--limit', '1e4'],
+    ['queue', '--all', '--status', 'working'], ['history', '000000000000'], ['show', id, '--all'],
+    ['watch', '--summary'], ['changes', '7'], ['changes', '-1'], ['changes', 'NaN'],
+    ['status', other, 'done', 'Text', '--choice', 'Choice'],
+    ['status', other, 'required', 'Question', '--choice', 'Yes', '--choice', ' Yes '],
+    ['status', other, 'required', 'Question', '--recommend', 'x'.repeat(241)],
+    ['status', other, 'working', 'Text', '--try', 'Try'], ['status', other, 'done', 'Text', '--try', ' '],
+  ]) run(args, { ok: false });
+  assert.deepEqual(fs.readFileSync(log), before);
+});
+
+test('checking one result keeps archived notes out of agent output', t => {
+  const { target, run } = fixture(t);
+  const log = logPath('lamp', target);
+  append(log, { type: 'note', id, text: 'Light', context: {} });
+  append(log, { type: 'done', id, message: 'Verified' });
+  const original = run(['show', id]);
+  const rows = [];
+  for (let i = 0; i < 100; i++) {
+    const key = i.toString(16).padStart(12, '0');
+    const base = { id: key, at: '2026-01-02T00:00:00+00:00' };
+    rows.push({ ...base, type: 'note', text: 'Historic note ' + i, context: {} },
+      { ...base, type: 'done', message: 'Verified' }, { ...base, type: 'archive' });
+  }
+  fs.appendFileSync(log, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+  const focused = run(['show', id]);
+  assert.equal(focused, original);
+  const all = run(['queue', '--all']);
+  assert.equal(JSON.parse(all).length, 101);
+  console.log('Result check with 100 archived notes, bytes for show and queue --all:',
+    Buffer.byteLength(focused), Buffer.byteLength(all));
+});
+
+test('event watching omits previous content and emits a compact change', async t => {
+  const { target, withProcess } = fixture(t);
+  const log = logPath('lamp', target);
+  append(log, { type: 'note', id, text: 'Switch' });
+  await withProcess(['watch', '--events'], async readLine => {
+    assert.deepEqual(JSON.parse(await readLine()), { cursor: 1, events: [] });
+    append(log, { type: 'working', id, message: 'Checking the light' });
+    assert.deepEqual(JSON.parse(await readLine()), { cursor: 2, events: [{ type: 'working', id }] });
+  });
+});
+
 test('watch prints changes in the pending queue until Ctrl+C', async t => {
   const { target, withProcess } = fixture(t);
   const log = logPath('lamp', target);

@@ -5,7 +5,7 @@
   <img src="examples/lamp/genie.svg#readme" alt="" width="166" align="right">
 </picture>
 
-Leave feedback for your coding agent while you use a web app. Press **N** to start a note, then open **Queue** to follow progress, see questions or reopen a fix.
+Leave feedback for your coding agent while you use a web app. Press **N** to start a note. Use **Queue** to follow progress and **For you** to answer questions, compare an image with the running app or try a fix.
 
 Genie adds a feedback panel to a **local preview** without changing your static build. Notes and optional images stay in your checkout. You decide when the agent starts work.
 
@@ -29,7 +29,9 @@ In a second terminal in the same project, read the queue your agent will see.
 npx @ajfisher/genie --project lamp queue
 ```
 
-Use `watch` in place of `queue` to print changes as they happen. Press Ctrl+C to stop either the watcher or the preview. You can also [try status updates, archiving and reopening a note](docs/WORKFLOW.md#see-what-the-agent-sees) without an agent.
+For a short list, use `queue --summary`. Run `show ID` for one note or `history ID --decisions` for past answers. The [lamp walkthrough](docs/WORKFLOW.md#see-what-the-agent-sees) shows how to ask a question, reply in the preview and request a try-out. [Upgrade all queue readers](docs/CONTRACT.md#queue-storage) before saving the first reply.
+
+Use `watch` in place of `queue` to print changes as they happen. Press Ctrl+C to stop either the watcher or the preview.
 
 ## Give an agent the queue
 

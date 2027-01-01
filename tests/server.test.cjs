@@ -78,6 +78,51 @@ test('log', async t => {
   assert.throws(() => append(log, { type: 'done', id: 'abc' }));
 });
 
+test('replies are scoped to the latest question and decisions load on demand', async t => {
+  const { post, get, readQueue, log } = await fixture(t);
+  const current = async () => JSON.parse((await readQueue()).body)[0];
+  const route = '/_feedback/decisions/' + note.id;
+  assert.equal((await get(route)).status, 403);
+  assert.equal((await get(route, playtest)).status, 404);
+  assert.equal(await post(note), 204);
+  append(log, { type: 'required', id: note.id, message: 'Reset?' });
+  const first = await current();
+  assert.equal(first.hasDecisions, false);
+  const reply = { id: note.id, question: first.revision, submission: other, text: 'Only on close' };
+  assert.equal(await post(reply, 'replies', { Origin: 'https://example.org' }), 403);
+  for (const bad of [{ text: ' ' }, { text: 'x'.repeat(4001) }, { submission: '' }, { image: 'bad' },
+    { question: '2' }, { question: 0 }, { question: 1.5 }]) {
+    assert.equal(await post({ ...reply, ...bad }, 'replies'), 400);
+  }
+  append(log, { type: 'required', id: note.id, message: 'When?', choices: ['On close', 'Never'],
+    recommend: 'On close for a fresh demo.' });
+  assert.equal(await post(reply, 'replies'), 409);
+  const next = await current();
+  assert.deepEqual(next.choices, ['On close', 'Never']);
+  assert.equal(next.recommend, 'On close for a fresh demo.');
+  reply.question = next.revision;
+  assert.equal(await post(reply, 'replies'), 204);
+  assert.equal(await post({ ...reply, submission: 'bbbbbbbbbbbb' }, 'replies'), 409);
+  assert.equal(await post({ ...reply, text: 'Edited' }, 'replies'), 400);
+  assert.equal(pending(log).get(note.id).latestDecision.answer, reply.text);
+  assert.equal((await current()).status, 'queued');
+  assert.equal((await current()).hasDecisions, true);
+  assert.ok(!(await readQueue()).body.includes(reply.text));
+  const [decision] = JSON.parse((await get(route, playtest)).body);
+  assert.equal(decision.answer, reply.text);
+  assert.equal(decision.question, next.message);
+  assert.ok(!('context' in decision));
+  append(log, { type: 'done', id: note.id, message: 'Checked', try: 'Test again' });
+  assert.equal(await post(reply, 'replies'), 204);
+  const done = await current();
+  assert.equal(done.try, 'Test again');
+  const file = { id: note.id, archived: true };
+  assert.equal(await post({ ...file, expected: next.revision }, 'archive'), 409);
+  assert.equal(await post({ ...file, expected: done.revision }, 'archive'), 204);
+  assert.equal(await post({ ...note, id: 'ffffffffffff', reopen: note.id, expected: done.revision }), 409);
+  assert.equal((await current()).status, 'archived');
+});
+
 test('screenshots stay private and survive a follow-up', async t => {
   const { log, post, get } = await fixture(t);
   const jpeg = Buffer.from('ffd8ffe074657374ffd9', 'hex');

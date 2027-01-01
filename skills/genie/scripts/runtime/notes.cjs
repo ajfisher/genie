@@ -8,7 +8,7 @@ const { performance } = require('node:perf_hooks');
 
 const STATES = ['queued', 'working', 'required', 'done'];
 const FILING = new Map([['archive', 'archived'], ['restore', 'done']]);
-const TYPES = new Set(['note', 'move', 'followup', ...FILING.keys(), ...STATES]);
+const TYPES = new Set(['note', 'move', 'followup', 'reply', ...FILING.keys(), ...STATES]);
 const ID = /^[a-f0-9]{12}$/;
 const { O_APPEND, O_CREAT, O_EXCL, O_NOFOLLOW, O_WRONLY } = fs.constants;
 
@@ -109,23 +109,32 @@ function saveImage(log, name, image) {
 // response must not duplicate a note or reopen a later resolution.
 function previousSubmission(rows, event) {
   const { type, id } = event;
-  const history = rows.filter(row => row.id === id);
-  const latest = history.findLast(row => row.type !== 'move');
+  const index = rows.findLastIndex(row => row.id === id && row.type !== 'move');
+  const latest = rows[index];
   if (!latest && type !== 'note') throw invalid('Unknown note ID');
-  if (type === 'note' || type === 'followup') {
+  if (type === 'note' || type === 'followup' || type === 'reply') {
     const key = type === 'note' ? id : event.submission;
     if (typeof key !== 'string' || !ID.test(key)) throw invalid('Invalid submission ID');
     const prior = rows.find(row => (row.type === 'note' ? row.id : row.submission) === key);
     if (prior) {
-      if (prior.type !== type || prior.id !== id || prior.text !== event.text || prior.shot !== event.shot) {
+      if (prior.type !== type || prior.id !== id || prior.text !== event.text ||
+          prior.shot !== event.shot || prior.question !== event.question) {
         throw invalid('Submission ID already used with different content');
       }
       return prior;
     }
     if (type === 'note') return;
   }
+  // The append position distinguishes repeated questions even within the same
+  // second. Reordering a card does not invalidate an answer or a review.
+  if ((type === 'reply' && (latest.type !== 'required' || event.question !== index + 1)) ||
+      (event.expected !== undefined && event.expected !== index + 1)) {
+    throw Object.assign(new Error('Note has changed. Read it again.'), { code: 'GENIE_STALE' });
+  }
   const completed = latest.type === 'done' || FILING.has(latest.type);
-  if (type === 'move') {
+  if (type === 'reply') {
+    if (typeof event.text !== 'string' || !event.text.trim()) throw invalid('Include a reply');
+  } else if (type === 'move') {
     if (id === event.target || typeof event.after !== 'boolean' ||
         !rows.some(row => row.type === 'note' && row.id === event.target)) {
       throw invalid('Invalid priority target');
@@ -136,7 +145,9 @@ function previousSubmission(rows, event) {
   } else {
     if (completed) throw invalid('Only the tester can reopen a completed note');
     if (type === 'required' && !event.message?.trim()) throw invalid('Include a question');
-    if (type === latest.type && (event.message ?? '') === (latest.message ?? '')) return latest;
+    if (type === latest.type && (event.message ?? '') === (latest.message ?? '') &&
+        event.recommend === latest.recommend &&
+        JSON.stringify(event.choices) === JSON.stringify(latest.choices)) return latest;
   }
 }
 
@@ -162,19 +173,38 @@ function append(log, event, image) {
     }
     const prior = previousSubmission(rows, row);
     if (prior) return prior;
+    delete row.expected;
     if (image != null) saveImage(log, row.shot, image);
     writeSynced(log, O_APPEND, separator + JSON.stringify(row) + '\n');
     return row;
   });
 }
 
-function queue(log) {
+function events(log) {
   checkPath(log);
-  if (!fs.existsSync(log)) return new Map();
-  const { rows } = withLock(log, () => readLog(log));
+  if (!fs.existsSync(log)) return [];
+  return withLock(log, () => readLog(log).rows);
+}
+
+function decision(rows, reply) {
+  const ask = rows[reply.question - 1];
+  if (ask?.type !== 'required' || ask.id !== reply.id) throw new Error('Invalid reply reference');
+  return { question: ask.message, choices: ask.choices, recommend: ask.recommend,
+    answer: reply.text, at: reply.at };
+}
+
+function history(rows, id, decisionsOnly = false) {
+  const matches = rows.filter(row => row.id === id);
+  if (matches[0]?.type !== 'note') throw invalid('Unknown note ID');
+  return decisionsOnly
+    ? matches.filter(row => row.type === 'reply').map(row => decision(rows, row))
+    : matches;
+}
+
+function replay(rows, { revisions = false } = {}) {
   const items = new Map();
   const order = [];
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     const { type, id, at } = row;
     if (type === 'note') {
       items.set(id, { ...row, status: 'queued', message: '', updated: at });
@@ -189,7 +219,17 @@ function queue(log) {
       continue;
     }
     item.updated = at;
-    if (type === 'followup') {
+    if (revisions) item.revision = index + 1;
+    if (item.status === 'required') {
+      delete item.choices;
+      delete item.recommend;
+    }
+    if (type === 'reply') {
+      item.latestDecision = decision(rows, row);
+      item.status = 'queued';
+      item.message = 'Answered';
+    } else if (type === 'followup') {
+      delete item.try;
       item.text += '\n\nFollow-up · ' + row.text;
       Object.assign(item, { status: 'queued', message: 'Reopened',
         context: row.context, dictated: row.dictated });
@@ -198,15 +238,24 @@ function queue(log) {
     } else if (STATES.includes(type)) {
       item.status = type;
       item.message = row.message ?? '';
+      if (type === 'required') {
+        if (row.choices) item.choices = row.choices;
+        if (row.recommend) item.recommend = row.recommend;
+      }
+      if (type === 'done' && row.try) item.try = row.try;
     }
     if (row.shot) (item.shots ??= []).push(row.shot);
   }
   return new Map(order.map(id => [id, items.get(id)]));
 }
 
-function pending(log) {
+function queue(log) {
+  return replay(events(log));
+}
+
+function openItems(items) {
   const open = new Map();
-  for (const [id, item] of queue(log)) {
+  for (const [id, item] of items) {
     if (!['done', 'archived'].includes(item.status)) {
       open.set(id, { ...item, priority: open.size + 1 });
     }
@@ -214,4 +263,8 @@ function pending(log) {
   return open;
 }
 
-module.exports = { STATES, logPath, checkPath, append, queue, pending };
+function pending(log) {
+  return openItems(queue(log));
+}
+
+module.exports = { STATES, logPath, checkPath, append, events, history, replay, openItems, queue, pending };
