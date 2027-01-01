@@ -99,7 +99,19 @@ async function exercise(tmp) {
     assert.equal(JSON.parse(cli('queue'))[0].id, id);
     execFileSync(process.execPath, [skill, ...args, 'status', id, 'working', 'Verifying.'], options);
     assert.equal(JSON.parse(cli('queue'))[0].status, 'working');
-    cli('status', id, 'done', 'Verified offline.');
+    cli('status', id, 'required', 'Reset on close?', '--choice', 'Reset', '--choice', 'Remember');
+    const note = JSON.parse(cli('show', id));
+    const reply = await get('/_feedback/replies', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: url.origin },
+      body: JSON.stringify({ id, submission: 'aaaaaaaaaaaa', question: note.revision, text: 'Reset' }),
+    });
+    assert.equal(reply.status, 204);
+    const decisions = JSON.parse(execFileSync(process.execPath,
+      [skill, ...args, 'history', id, '--decisions'], options));
+    assert.equal(decisions[0].answer, 'Reset');
+    assert.equal(JSON.parse(cli('queue', '--summary')).items[0].status, 'queued');
+    cli('status', id, 'done', 'Verified offline.', '--try', 'Close and return.');
+    assert.equal(JSON.parse(cli('show', id)).try, 'Close and return.');
     assert.equal(JSON.parse(cli('queue', '--all'))[0].status, 'done');
     assert.ok(fs.existsSync(path.join(cwd, '.local/feedback/lamp.jsonl')));
     assert.equal(fs.existsSync(path.join(installed, '.local')), false);

@@ -8,13 +8,68 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { promisify } = require('node:util');
 const runtime = require.resolve('../skills/genie/scripts/runtime/notes.cjs');
-const { append, logPath, queue, pending } = require(runtime);
+const { append, logPath, queue, pending, events, history, replay } = require(runtime);
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'genie-log-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return logPath('lamp', root);
 }
+
+test('an answer belongs to one question and survives another pass', t => {
+  const log = fixture(t);
+  const id = '0123456789ab', other = '000000000001';
+  const ask = { type: 'required', id, message: 'Reset?', choices: ['Yes', 'No'], recommend: 'Yes' };
+  const current = () => replay(events(log), { revisions: true }).get(id);
+  const stale = { code: 'GENIE_STALE' };
+  append(log, { type: 'note', id, text: 'Switch', context: { lit: 'true' } }, Buffer.from('scene'));
+  append(log, { type: 'note', id: other, text: 'Second' });
+  append(log, ask);
+  append(log, ask);
+  assert.equal(current().revision, 3);
+  append(log, { ...ask, choices: ['Reset', 'Keep'] });
+  assert.equal(current().revision, 4);
+  append(log, { type: 'move', id, target: other, after: true });
+  const reply = { type: 'reply', id, submission: 'aaaaaaaaaaaa', question: 4, text: 'Keep' };
+  assert.throws(() => append(log, { ...reply, question: 3 }), stale);
+  assert.throws(() => append(log, { ...reply, submission: other }), /already used/);
+  append(log, reply);
+  assert.throws(() => append(log, { type: 'done', id, expected: 4 }), stale);
+  const item = pending(log).get(id);
+  assert.equal(item.status, 'queued');
+  assert.equal(item.priority, 2);
+  assert.equal(item.text, 'Switch');
+  assert.deepEqual(item.context, { lit: 'true' });
+  assert.deepEqual(item.shots, [id + '.jpg']);
+  assert.equal(item.latestDecision.answer, 'Keep');
+  assert.equal(item.choices, undefined);
+  assert.equal(item.recommend, undefined);
+  append(log, { type: 'working', id, expected: current().revision });
+  append(log, ask);
+  const next = current().revision;
+  append(log, reply);
+  assert.equal(current().revision, next);
+  assert.throws(() => append(log, { ...reply, question: next }), /already used/);
+  assert.throws(() => append(log, { ...reply, submission: 'cccccccccccc' }), stale);
+  append(log, { ...reply, question: next, text: 'Only tomorrow', submission: 'bbbbbbbbbbbb' });
+  append(log, { type: 'done', id, message: 'Fixed', try: 'Test the switch' });
+  const done = current().revision;
+  append(log, { type: 'archive', id, expected: done });
+  append(log, { type: 'restore', id });
+  assert.equal(current().try, 'Test the switch');
+  const follow = { type: 'followup', id, submission: 'cccccccccccc', text: 'Again' };
+  assert.throws(() => append(log, { ...follow, expected: done }), stale);
+  append(log, { ...follow, expected: current().revision });
+  assert.equal(current().try, undefined);
+  const rows = events(log);
+  const decisions = history(rows, id, true);
+  assert.deepEqual(decisions.map(d => d.answer), ['Keep', 'Only tomorrow']);
+  assert.deepEqual(decisions[0].choices, ['Reset', 'Keep']);
+  assert.equal(decisions[1].recommend, 'Yes');
+  assert.deepEqual(history(rows, other, true), []);
+  assert.ok(history(rows, id).every(row => row.id === id && !('expected' in row)));
+  assert.throws(() => history(rows, '000000000000'), /Unknown/);
+});
 
 test('legacy event history survives an append without a migration', t => {
   const log = fixture(t);
